@@ -247,6 +247,8 @@ tr.click:hover td:first-child{background:var(--surface-2)}
 .ag0{background:var(--ok)}.ag1{background:var(--pilar)}.ag2{background:#E07A3F}.ag3{background:var(--bad)}
 .cc-nom{max-width:320px;white-space:normal}
 .cc-nom strong{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ag-ley.cc-cruce{grid-template-columns:repeat(4,minmax(0,1fr))}
+@media (max-width:640px){.ag-ley.cc-cruce{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .ag-ley{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:14px}
 .ag-ley div{display:grid;gap:2px}
 .ag-ley span{font-size:13.5px;color:var(--muted);display:flex;align-items:center;gap:6px}
@@ -1475,7 +1477,7 @@ function ccResumen(){
   if (D._res) return D._res;
   var ref = D.meta && D.meta.fecha ? D.meta.fecha.slice(0, 10) : hoyISO(), porCli = {};
   D.movs.forEach(function(m){ (porCli[m.id] = porCli[m.id] || []).push(m); });
-  var tot = {saldo:0, tramos:[0,0,0,0], deudores:0, aFavor:0};
+  var tot = {saldo:0, tramos:[0,0,0,0], deudores:0, aFavor:0, fac:0, pag:0};
   var clientes = D.clientes.map(function(c){
     var mv = (porCli[c.id] || []).slice(), tramos = [0,0,0,0], vieja = null, pago = null, subs = {};
     mv.forEach(function(m){ subs[m.sub] = 1; if (m.haber > 0 && /caja/i.test(m.origen) && (!pago || m.fecha > pago)) pago = m.fecha; });
@@ -1489,9 +1491,10 @@ function ccResumen(){
       });
       if (resto > 0.5 && !(D.meta && (D.meta.sinVenc || (D.meta.pend || []).indexOf(c.id) >= 0))) tramos[3] += resto;   // saldo sin facturas que lo expliquen: se toma como el mas viejo
     }
+    tot.fac += c.fac || 0; tot.pag += c.pag || 0;
     tot.saldo += c.saldo; if (c.saldo > 0.5) tot.deudores++; else if (c.saldo < -0.5) tot.aFavor++;
     tramos.forEach(function(v, k){ tot.tramos[k] += v; });
-    return {id:c.id, razon:c.razon, saldo:c.saldo, tramos:tramos, vieja:vieja, diasVieja:vieja ? diasEntre(vieja, ref) : null, pago:pago, subs:Object.keys(subs).length, movs:mv};
+    return {id:c.id, razon:c.razon, saldo:c.saldo, fac:c.fac || 0, pag:c.pag || 0, tramos:tramos, vieja:vieja, diasVieja:vieja ? diasEntre(vieja, ref) : null, pago:pago, subs:Object.keys(subs).length, movs:mv};
   });
   D._res = {ref:ref, tot:tot, clientes:clientes};
   return D._res;
@@ -1555,6 +1558,13 @@ function vCtacte(){
     kpi('Concentración', pct(top5 / deuda * 100), 'de la deuda está en los 5 clientes que más deben') + '</div>';
   if (!sinV) h += '<section class="panel" style="margin-top:16px"><div class="panel-h"><h2>Deuda por antigüedad</h2><p>' + (auto ? 'Según el vencimiento de cada comprobante pendiente: días de atraso (lo que todavía no venció cuenta en el primer tramo)' : 'Según la fecha de las facturas que siguen abiertas. Los pagos cancelan primero las más viejas') + '</p></div>' + barraTramos(T.tramos) +
     '<div class="ag-ley">' + CC_TRAMOS.map(function(t, k){ return '<div><span><i class="ag' + k + '"></i>' + t[0] + '</span><strong>' + fmtM(T.tramos[k]) + '</strong><small class="muted">' + pct(T.tramos[k] / deuda * 100) + '</small></div>'; }).join('') + '</div></section>';
+  var cruce = !!DATA.ctacte.meta.desde;
+  if (cruce){
+    var antT = T.saldo - T.fac + T.pag;
+    h += '<section class="panel" style="margin-top:16px"><div class="panel-h"><h2>Facturado, pagado y saldo</h2><p>Últimos 12 meses, desde el ' + fechaDe(DATA.ctacte.meta.desde).toLocaleDateString('es-AR') + ', según la cuenta corriente de Pixo' + ((DATA.ctacte.meta.bases || []).length > 1 ? ' (bases ' + esc(DATA.ctacte.meta.bases.join(', ')) + ')' : '') + '</p></div>' +
+      '<div class="ag-ley cc-cruce"><div><span>Saldo hace 12 meses</span><strong>' + fmtM(antT) + '</strong></div><div><span>+ Facturado</span><strong>' + fmtM(T.fac) + '</strong></div><div><span>− Pagado</span><strong class="up">' + fmtM(T.pag) + '</strong><small class="muted">' + (T.fac ? pct(T.pag / T.fac * 100) + ' de lo facturado' : '') + '</small></div><div><span>= Saldo hoy</span><strong>' + fmtM(T.saldo) + '</strong></div></div>' +
+      (T.fac > 0 && T.pag < T.fac * 0.5 ? '<div class="nota" style="margin-top:12px">En Pixo los pagos de los últimos 12 meses son apenas el ' + pct(T.pag / T.fac * 100) + ' de lo facturado. Si los clientes pagan normalmente, los cobros se están registrando en otra base o en otras cuentas: hay que revisarlo con administración.</div>' : '') + '</section>';
+  }
   var n = norm(CC.q), o = CC.orden;
   var hayTipos = DATA.tiposCli && Object.keys(DATA.tiposCli).length, tiposCC = {};
   if (hayTipos) R.clientes.forEach(function(c){ tiposCC[tipoCliente(c.id) || 'Sin categoría'] = 1; });
@@ -1562,17 +1572,20 @@ function vCtacte(){
     if (o === 'v90') return b.tramos[3] - a.tramos[3] || b.saldo - a.saldo;
     if (o === 'vieja') return (b.diasVieja || -1) - (a.diasVieja || -1);
     if (o === 'razon') return a.razon < b.razon ? -1 : 1;
+    if (o === 'fac') return b.fac - a.fac;
+    if (o === 'pag') return (a.fac ? a.pag / a.fac : 9) - (b.fac ? b.pag / b.fac : 9);
     return b.saldo - a.saldo;
   });
   var th = function(k, t, cls){ return '<th class="sort' + (cls ? ' ' + cls : '') + (o === k ? ' on' : '') + '" onclick="setCC(\'orden\',\'' + k + '\')">' + t + (o === k ? ' ▾' : '') + '</th>'; };
   h += '<section class="panel" style="margin-top:16px"><div class="panel-h"><h2>Clientes</h2><p>Tocá un cliente para ver sus movimientos</p></div>' +
     '<div class="toolbar" style="margin-bottom:10px"><input id="ccQ" class="sel prod-q" style="margin:0" placeholder="Buscar cliente" value="' + esc(CC.q) + '" oninput="setCC(\'q\',this.value)" aria-label="Buscar cliente">' +
     (hayTipos ? '<select class="sel" onchange="setCC(\'tipo\',this.value)" aria-label="Tipo de cliente">' + ['Todos'].concat(Object.keys(tiposCC).sort()).map(function(t){ return '<option' + (t === CC.tipo ? ' selected' : '') + '>' + esc(t) + '</option>'; }).join('') + '</select>' : '') + '</div>' +
-    (L.length ? '<div class="tbl-wrap"><table><thead><tr>' + th('razon','Cliente') + th('saldo','Saldo','num') + '<th class="num">0-30</th><th class="num">31-60</th><th class="num">61-90</th>' + th('v90','+90','num') + th('vieja','Factura abierta más vieja','num') + '<th class="num">Último pago</th></tr></thead><tbody>' +
+    (L.length ? '<div class="tbl-wrap"><table><thead><tr>' + th('razon','Cliente') + th('saldo','Saldo','num') + (cruce ? th('fac','Facturado 12 m','num') + th('pag','Pagado 12 m','num') : '') + '<th class="num">0-30</th><th class="num">31-60</th><th class="num">61-90</th>' + th('v90','+90','num') + th('vieja','Factura abierta más vieja','num') + '<th class="num">Último pago</th></tr></thead><tbody>' +
       L.slice(0, CC.lim).map(function(c){
         var cel = function(v, k){ return '<td class="num' + (v > 0.5 && k >= 2 ? ' down' : '') + '">' + (v > 0.5 ? fmtM(v) : '<span class="muted">-</span>') + '</td>'; };
         return '<tr class="click" onclick="verCliente(\'' + esc(c.id) + '\')"><td class="cc-nom"><strong title="' + esc(c.razon) + '">' + esc(c.razon) + '</strong>' + (c.subs > 1 ? ' <small class="muted">' + c.subs + ' subcuentas</small>' : '') + ' ' + tipoChip(tipoCliente(c.id)) + '<div class="aging aging-mini">' + (c.saldo > 0.5 ? barraTramos(c.tramos).replace('<div class="aging"', '<div class="aging-in"') : '') + '</div></td>' +
-          '<td class="num"><strong class="' + (c.saldo < -0.5 ? 'up' : '') + '">' + fmt$(c.saldo) + '</strong></td>' + c.tramos.map(cel).join('') +
+          '<td class="num"><strong class="' + (c.saldo < -0.5 ? 'up' : '') + '">' + fmt$(c.saldo) + '</strong></td>' +
+          (cruce ? '<td class="num">' + (c.fac > 0.5 ? fmtM(c.fac) : '<span class="muted">-</span>') + '</td><td class="num' + (c.fac > 0.5 && c.pag < c.fac * 0.5 ? ' down' : ' up') + '">' + (c.pag > 0.5 ? fmtM(c.pag) : '<span class="muted">Sin pagos</span>') + '</td>' : '') + c.tramos.map(cel).join('') +
           '<td class="num">' + (c.vieja ? fechaDe(c.vieja).toLocaleDateString('es-AR') + ' <small class="' + (c.diasVieja > 90 ? 'down' : 'muted') + '">' + c.diasVieja + ' d</small>' : '-') + '</td>' +
           '<td class="num">' + (c.pago ? fechaDe(c.pago).toLocaleDateString('es-AR') : '<span class="muted">Sin pagos</span>') + '</td></tr>';
       }).join('') + '</tbody></table></div>' : '<p class="empty">Ningún cliente coincide con "' + esc(CC.q) + '".</p>') +
@@ -1586,7 +1599,8 @@ function verCliente(id){
     '<div class="kpis">' + kpi('Saldo', fmt$(c.saldo), c.vieja ? 'Factura abierta más vieja: hace ' + c.diasVieja + ' días' : 'Sin facturas abiertas', 'lead') +
     kpi('Más de 60 días', fmt$(c.tramos[2] + c.tramos[3]), c.pago ? 'Último pago: ' + fechaDe(c.pago).toLocaleDateString('es-AR') : 'Sin pagos en el reporte') + '</div>' +
     (c.saldo > 0.5 ? '<div style="margin:14px 0 4px">' + barraTramos(c.tramos) + '</div>' : '') +
-    '<h3 style="margin:18px 0 8px">Movimientos</h3><div class="tbl-wrap"><table><thead><tr><th>Fecha</th><th>Comprobante</th>' + (c.subs > 1 ? '<th>Subcuenta</th>' : '') + '<th class="num">Debe</th><th class="num">Haber</th><th class="num">Saldo</th></tr></thead><tbody>' +
+    (DATA.ctacte.meta.desde ? '<div class="ag-ley cc-cruce" style="margin-top:14px"><div><span>Saldo hace 12 meses</span><strong>' + fmt$(c.saldo - c.fac + c.pag) + '</strong></div><div><span>+ Facturado</span><strong>' + fmt$(c.fac) + '</strong></div><div><span>− Pagado</span><strong class="up">' + fmt$(c.pag) + '</strong></div><div><span>= Saldo</span><strong>' + fmt$(c.saldo) + '</strong></div></div>' : '') +
+    '<h3 style="margin:18px 0 8px">Comprobantes pendientes</h3><div class="tbl-wrap"><table><thead><tr><th>Fecha</th><th>Comprobante</th>' + (c.subs > 1 ? '<th>Subcuenta</th>' : '') + '<th class="num">Debe</th><th class="num">Haber</th><th class="num">Saldo</th></tr></thead><tbody>' +
     mv.map(function(m){ return '<tr><td>' + (m.fecha ? fechaDe(m.fecha).toLocaleDateString('es-AR') : '-') + '</td><td>' + esc(m.cbte.replace(/\s+/g, ' ')) + (m.det ? ' <small class="muted">' + esc(m.det) + '</small>' : '') + '</td>' + (c.subs > 1 ? '<td class="muted">' + esc(m.sub) + '</td>' : '') +
       '<td class="num">' + (m.debe ? fmt$(m.debe) : '') + '</td><td class="num up">' + (m.haber ? fmt$(m.haber) : '') + '</td><td class="num">' + fmt$(m.saldo) + '</td></tr>'; }).join('') + '</tbody></table></div>');
 }
