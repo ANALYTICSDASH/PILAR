@@ -812,7 +812,7 @@ function liveTxt(m){
   if (m === 'plan'){ var man = diaMas(1); return 'Armá el plan del ' + DOWL[dowDe(man)]; }
   if (m === 'relev'){ var r = relevDe(u).filter(function(x){ return x.fecha.slice(0,7) === hoyISO().slice(0,7); }).length; return r + (r === 1 ? ' relevamiento' : ' relevamientos') + ' este mes'; }
   if (m === 'mp'){ if (!DATA.mp || !DATA.mp.items.length) return 'Todavía sin cargar'; var ma = DATA.mp.items.filter(function(x){ return mpEstado(x).k < 2; }).length; return ma ? ma + (ma === 1 ? ' producto' : ' productos') + ' para reponer' : 'Todo el stock por encima del mínimo'; }
-  if (m === 'ctacte'){ var cr = ccResumen(); return cr ? fmtM(cr.tot.saldo) + ' adeudado, ' + fmtM(cr.tot.tramos[3]) + ' con más de 90 días' : 'Todavía sin cargar'; }
+  if (m === 'ctacte'){ var cr = ccResumen(); return cr ? fmtM(cr.tot.saldo) + ' adeudado' + (DATA.ctacte.meta.sinVenc ? ', ' + cr.tot.deudores + ' clientes' : ', ' + fmtM(cr.tot.tramos[3]) + ' con más de 90 días') : 'Todavía sin cargar'; }
   if (m === 'pedidos'){ var pl = misPedidos(); if (esCliente(u)){ var pa = pl.filter(pedActivo).length; return pa ? pa + (pa === 1 ? ' pedido en curso' : ' pedidos en curso') : 'Hacé tu pedido'; } var pn = pl.filter(function(p){ return p.estado === 'nuevo'; }).length; return pn ? pn + (pn === 1 ? ' pedido nuevo sin ingresar' : ' pedidos nuevos sin ingresar') : 'Sin pedidos nuevos'; }
   if (m === 'alertas'){ var a = calcAlertas(u).length; return a ? a + ' para revisar' : 'Nada pendiente'; }
   return '';
@@ -1487,7 +1487,7 @@ function ccResumen(){
         var dias = diasEntre(m.fecha, ref), k = dias <= 30 ? 0 : dias <= 60 ? 1 : dias <= 90 ? 2 : 3;
         tramos[k] += abierto; if (!vieja || m.fecha < vieja) vieja = m.fecha;
       });
-      if (resto > 0.5) tramos[3] += resto;   // saldo sin facturas que lo expliquen: se toma como el mas viejo
+      if (resto > 0.5 && !(D.meta && D.meta.sinVenc)) tramos[3] += resto;   // saldo sin facturas que lo expliquen: se toma como el mas viejo
     }
     tot.saldo += c.saldo; if (c.saldo > 0.5) tot.deudores++; else if (c.saldo < -0.5) tot.aFavor++;
     tramos.forEach(function(v, k){ tot.tramos[k] += v; });
@@ -1540,16 +1540,18 @@ function vCtacte(){
   var h = '<div class="ph"><div><h1>Cuentas corrientes</h1><p>' + (auto ? 'Saldos de todos los clientes, tomados de Pixo automáticamente cada hora. Última actualización: ' + fechaCorta(DATA.ctacte.meta.fecha) : R ? 'Saldos al ' + fechaDe(R.ref).toLocaleDateString('es-AR') + ', cargados por ' + esc(DATA.ctacte.meta.usuario || '-') + ' desde ' + esc(DATA.ctacte.meta.archivo || 'el Excel') + '.' : 'Clientes mayoristas de la Planta.') + '</p></div>' + boton + '</div>';
   if (!R) return h + '<div class="panel empty">Todavía no se cargó el reporte de saldos. ' + (puede ? 'Exportalo de Pixo como siempre y subilo con el botón Cargar cuentas corrientes.' : 'Cuando administración lo cargue, aparece acá.') + '</div>';
   var T = R.tot, dias = diasEntre(R.ref, hoyISO());
+  var sinV = !!DATA.ctacte.meta.sinVenc;
+  if (sinV) h += '<div class="nota">Pixo no devolvió los vencimientos de los comprobantes: se ven los saldos de cada cliente, pero todavía no la antigüedad de la deuda.</div>';
   if (auto && dias > 1) h += '<div class="nota">La sincronización con Pixo no actualizó los saldos desde hace ' + dias + ' días: revisá SYNC_LOG en el Sheet.</div>';
   if (!auto && dias > 7) h += '<div class="nota">Los saldos son de hace ' + dias + ' días. Conviene volver a cargar el reporte para ver los pagos recientes.</div>';
-  var deuda = T.tramos.reduce(function(a, b){ return a + b; }, 0) || 1;
+  var deuda = (sinV ? R.clientes.reduce(function(a, c){ return a + Math.max(0, c.saldo); }, 0) : T.tramos.reduce(function(a, b){ return a + b; }, 0)) || 1;
   var top5 = R.clientes.filter(function(c){ return c.saldo > 0; }).sort(function(a, b){ return b.saldo - a.saldo; }).slice(0, 5).reduce(function(s, c){ return s + c.saldo; }, 0);
   var c90 = R.clientes.filter(function(c){ return c.tramos[3] >= 1000; }).length;
   h += '<div class="kpis">' + kpi('Total adeudado', fmtM(T.saldo), T.deudores + ' clientes con deuda' + (T.aFavor ? ', ' + T.aFavor + ' con saldo a favor' : ''), 'lead') +
-    kpi('Más de 90 días', fmtM(T.tramos[3]), pct(T.tramos[3] / deuda * 100) + ' de la deuda, ' + c90 + (c90 === 1 ? ' cliente' : ' clientes')) +
-    kpi('61 a 90 días', fmtM(T.tramos[2]), pct(T.tramos[2] / deuda * 100) + ' de la deuda') +
+    (sinV ? kpi('Arriba del límite', nf.format(R.clientes.filter(function(c){ return c.saldo > (DATA.saldos && DATA.saldos.limite || 2e6); }).length), 'Deben más de ' + fmtM(DATA.saldos && DATA.saldos.limite || 2e6) + ': no pueden hacer pedidos') : kpi('Más de 90 días', fmtM(T.tramos[3]), pct(T.tramos[3] / deuda * 100) + ' de la deuda, ' + c90 + (c90 === 1 ? ' cliente' : ' clientes')) +
+    kpi('61 a 90 días', fmtM(T.tramos[2]), pct(T.tramos[2] / deuda * 100) + ' de la deuda')) +
     kpi('Concentración', pct(top5 / deuda * 100), 'de la deuda está en los 5 clientes que más deben') + '</div>';
-  h += '<section class="panel" style="margin-top:16px"><div class="panel-h"><h2>Deuda por antigüedad</h2><p>' + (auto ? 'Según el vencimiento de cada comprobante pendiente: días de atraso (lo que todavía no venció cuenta en el primer tramo)' : 'Según la fecha de las facturas que siguen abiertas. Los pagos cancelan primero las más viejas') + '</p></div>' + barraTramos(T.tramos) +
+  if (!sinV) h += '<section class="panel" style="margin-top:16px"><div class="panel-h"><h2>Deuda por antigüedad</h2><p>' + (auto ? 'Según el vencimiento de cada comprobante pendiente: días de atraso (lo que todavía no venció cuenta en el primer tramo)' : 'Según la fecha de las facturas que siguen abiertas. Los pagos cancelan primero las más viejas') + '</p></div>' + barraTramos(T.tramos) +
     '<div class="ag-ley">' + CC_TRAMOS.map(function(t, k){ return '<div><span><i class="ag' + k + '"></i>' + t[0] + '</span><strong>' + fmtM(T.tramos[k]) + '</strong><small class="muted">' + pct(T.tramos[k] / deuda * 100) + '</small></div>'; }).join('') + '</div></section>';
   var n = norm(CC.q), o = CC.orden;
   var hayTipos = DATA.tiposCli && Object.keys(DATA.tiposCli).length, tiposCC = {};
