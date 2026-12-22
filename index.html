@@ -1487,7 +1487,7 @@ function ccResumen(){
         var dias = diasEntre(m.fecha, ref), k = dias <= 30 ? 0 : dias <= 60 ? 1 : dias <= 90 ? 2 : 3;
         tramos[k] += abierto; if (!vieja || m.fecha < vieja) vieja = m.fecha;
       });
-      if (resto > 0.5 && !(D.meta && D.meta.sinVenc)) tramos[3] += resto;   // saldo sin facturas que lo expliquen: se toma como el mas viejo
+      if (resto > 0.5 && !(D.meta && (D.meta.sinVenc || (D.meta.pend || []).indexOf(c.id) >= 0))) tramos[3] += resto;   // saldo sin facturas que lo expliquen: se toma como el mas viejo
     }
     tot.saldo += c.saldo; if (c.saldo > 0.5) tot.deudores++; else if (c.saldo < -0.5) tot.aFavor++;
     tramos.forEach(function(v, k){ tot.tramos[k] += v; });
@@ -1541,6 +1541,8 @@ function vCtacte(){
   if (!R) return h + '<div class="panel empty">Todavía no se cargó el reporte de saldos. ' + (puede ? 'Exportalo de Pixo como siempre y subilo con el botón Cargar cuentas corrientes.' : 'Cuando administración lo cargue, aparece acá.') + '</div>';
   var T = R.tot, dias = diasEntre(R.ref, hoyISO());
   var sinV = !!DATA.ctacte.meta.sinVenc;
+  var nPend = (DATA.ctacte.meta.pend || []).length;
+  if (!sinV && nPend) h += '<div class="nota">Se están trayendo de Pixo los vencimientos de ' + nPend + (nPend === 1 ? ' cliente' : ' clientes') + ': en unos minutos la antigüedad de la deuda queda completa.</div>';
   if (sinV) h += '<div class="nota">Pixo no devolvió los vencimientos de los comprobantes: se ven los saldos de cada cliente, pero todavía no la antigüedad de la deuda.</div>';
   if (auto && dias > 1) h += '<div class="nota">La sincronización con Pixo no actualizó los saldos desde hace ' + dias + ' días: revisá SYNC_LOG en el Sheet.</div>';
   if (!auto && dias > 7) h += '<div class="nota">Los saldos son de hace ' + dias + ' días. Conviene volver a cargar el reporte para ver los pagos recientes.</div>';
