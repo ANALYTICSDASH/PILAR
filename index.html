@@ -2639,7 +2639,7 @@ function vPrecios(){
   else if (nMes < 14) h += '<div class="nota" style="margin-top:16px">Las alertas de oportunidad (por ejemplo, "la harina sube en mayo: comprá en abril") aparecen cuando haya al menos 2 años de compras cargados.</div>';
   var n = norm(MP.pq), L = info.filter(function(o){ return !n || norm(o.x.p).indexOf(n) >= 0 || norm(o.x.cod) === n; });
   var vt = function(v){ return v == null ? '<span class="muted">-</span>' : '<span class="' + (v >= 10 ? 'down' : v <= -5 ? 'up' : '') + '">' + (v > 0 ? '+' : '') + Math.round(v) + '%</span>'; };
-  h += '<section class="panel" style="margin-top:16px"><div class="panel-h"><h2>Precios por producto</h2><p>Ordenados por lo comprado en 12 meses</p></div>' +
+  h += '<section class="panel" style="margin-top:16px"><div class="panel-h"><h2>Precios por producto</h2><p>Ordenados por lo comprado en 12 meses. Sin servicios ni gastos (luz, gas, teléfono, marketing, alquileres, impuestos...)</p></div>' +
     '<input id="prQ" class="sel" style="width:100%;max-width:360px;margin-bottom:12px" placeholder="Buscar producto" value="' + esc(MP.pq) + '" oninput="setMP2(\'pq\',this.value)" aria-label="Buscar producto">' +
     '<div class="tbl-wrap"><table><thead><tr><th>Producto</th><th class="num">Último precio</th><th class="num">Vs. mes anterior</th><th class="num">Vs. hace 12 meses</th><th>Última compra</th><th class="num">Comprado 12 meses</th></tr></thead><tbody>' +
     L.slice(0, MP.lim).map(function(o){ var x = o.x, i = o.i;
