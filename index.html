@@ -1477,8 +1477,8 @@ function ccTipoOk(c){ var t = tipoCliente(c.id) || 'Sin categoría'; return CC.t
 function ccTipoTxt(t){ return t === 'Todos' ? 'Todos los clientes' : t === 'SIN_SUC' ? 'Sin sucursales (clientes reales)' : t.charAt(0) + t.slice(1).toLowerCase(); }
 /* Totales de un subconjunto de clientes (el filtro de tipo cambia todos los numeros de la pantalla, no solo la tabla) */
 function ccTotales(L){
-  var t = {saldo:0, tramos:[0,0,0,0], deudores:0, aFavor:0, fac:0, pag:0};
-  L.forEach(function(c){ t.saldo += c.saldo; t.fac += c.fac || 0; t.pag += c.pag || 0; if (c.saldo > 0.5) t.deudores++; else if (c.saldo < -0.5) t.aFavor++; c.tramos.forEach(function(v, k){ t.tramos[k] += v; }); });
+  var t = {saldo:0, deuda:0, favor:0, tramos:[0,0,0,0], deudores:0, aFavor:0, fac:0, pag:0};
+  L.forEach(function(c){ t.saldo += c.saldo; if (c.saldo > 0) t.deuda += c.saldo; else t.favor -= c.saldo; t.fac += c.fac || 0; t.pag += c.pag || 0; if (c.saldo > 0.5) t.deudores++; else if (c.saldo < -0.5) t.aFavor++; c.tramos.forEach(function(v, k){ t.tramos[k] += v; }); });
   return t;
 }
 var CC_TRAMOS = [['0 a 30 días',30,'ok'],['31 a 60 días',60,'warn'],['61 a 90 días',90,'bad'],['Más de 90 días',1e9,'bad2']];
@@ -1511,7 +1511,8 @@ function ccResumen(){
       if (resto > 0.5 && !(D.meta && (D.meta.sinVenc || (Array.isArray(D.meta.pend) && D.meta.pend.indexOf(c.id) >= 0)))) tramos[3] += resto;   // saldo sin facturas que lo expliquen: se toma como el mas viejo
     }
     tot.fac += c.fac || 0; tot.pag += c.pag || 0;
-    tot.saldo += c.saldo; if (c.saldo > 0.5) tot.deudores++; else if (c.saldo < -0.5) tot.aFavor++;
+    tot.saldo += c.saldo; if (c.saldo > 0) tot.deuda = (tot.deuda || 0) + c.saldo; else tot.favor = (tot.favor || 0) - c.saldo;
+    if (c.saldo > 0.5) tot.deudores++; else if (c.saldo < -0.5) tot.aFavor++;
     tramos.forEach(function(v, k){ tot.tramos[k] += v; });
     return {id:c.id, razon:c.razon, saldo:c.saldo, fac:c.fac || 0, pag:c.pag || 0, tramos:tramos, vieja:vieja, diasVieja:vieja ? diasEntre(vieja, ref) : null, pago:pago, subs:Object.keys(subs).length, movs:mv};
   });
@@ -1581,9 +1582,11 @@ function vCtacte(){
   var deuda = (sinV ? R.clientes.reduce(function(a, c){ return a + Math.max(0, c.saldo); }, 0) : T.tramos.reduce(function(a, b){ return a + b; }, 0)) || 1;
   var top5 = R.clientes.filter(function(c){ return c.saldo > 0; }).sort(function(a, b){ return b.saldo - a.saldo; }).slice(0, 5).reduce(function(s, c){ return s + c.saldo; }, 0);
   var c90 = R.clientes.filter(function(c){ return c.tramos[3] >= 1000; }).length;
-  h += '<div class="kpis">' + kpi('Total adeudado', fmtM(T.saldo), T.deudores + ' clientes con deuda' + (T.aFavor ? ', ' + T.aFavor + ' con saldo a favor' : ''), 'lead') +
+  // la deuda es la suma de lo que deben los clientes; los saldos a favor van aparte y no la achican
+  h += '<div class="kpis">' + kpi('Total adeudado', fmtM(T.deuda || 0), T.deudores + (T.deudores === 1 ? ' cliente con deuda' : ' clientes con deuda'), 'lead') +
+    kpi('Saldos a favor', fmtM(T.favor || 0), T.aFavor ? T.aFavor + (T.aFavor === 1 ? ' cliente' : ' clientes') + ' con crédito. No se restan de la deuda' : 'Ningún cliente con crédito', '', T.aFavor ? '<button class="btn btn-ghost btn-sm" style="margin-top:8px" onclick="setCC(\'orden\',\'favor\');document.getElementById(\'ccQ\').scrollIntoView({behavior:\'smooth\'})">Ver quiénes</button>' : '') +
     (sinV ? kpi('Arriba del límite', nf.format(R.clientes.filter(function(c){ return c.saldo > (DATA.saldos && DATA.saldos.limite || 2e6); }).length), 'Deben más de ' + fmtM(DATA.saldos && DATA.saldos.limite || 2e6) + ': no pueden hacer pedidos') : kpi('Más de 90 días', fmtM(T.tramos[3]), pct(T.tramos[3] / deuda * 100) + ' de la deuda, ' + c90 + (c90 === 1 ? ' cliente' : ' clientes')) +
-    kpi('61 a 90 días', fmtM(T.tramos[2]), pct(T.tramos[2] / deuda * 100) + ' de la deuda')) +
+    '') +
     kpi('Concentración', pct(top5 / deuda * 100), 'de la deuda está en los 5 clientes que más deben') + '</div>';
   if (!sinV) h += '<section class="panel" style="margin-top:16px"><div class="panel-h"><h2>Deuda por antigüedad</h2><p>' + (auto ? 'Según el vencimiento de cada comprobante pendiente: días de atraso (lo que todavía no venció cuenta en el primer tramo)' : 'Según la fecha de las facturas que siguen abiertas. Los pagos cancelan primero las más viejas') + '</p></div>' + barraTramos(T.tramos) +
     '<div class="ag-ley">' + CC_TRAMOS.map(function(t, k){ return '<div><span><i class="ag' + k + '"></i>' + t[0] + '</span><strong>' + fmtM(T.tramos[k]) + '</strong><small class="muted">' + pct(T.tramos[k] / deuda * 100) + '</small></div>'; }).join('') + '</div></section>';
@@ -1591,7 +1594,7 @@ function vCtacte(){
   if (cruce){
     var antT = T.saldo - T.fac + T.pag;
     h += '<section class="panel" style="margin-top:16px"><div class="panel-h"><h2>Facturado, pagado y saldo</h2><p>Últimos 12 meses, desde el ' + fechaDe(DATA.ctacte.meta.desde).toLocaleDateString('es-AR') + ', según la cuenta corriente de Pixo' + ((DATA.ctacte.meta.bases || []).length > 1 ? ' (bases ' + esc(DATA.ctacte.meta.bases.join(', ')) + ')' : '') + '</p></div>' +
-      '<div class="ag-ley cc-cruce"><div><span>Saldo hace 12 meses</span><strong>' + fmtM(antT) + '</strong></div><div><span>+ Facturado</span><strong>' + fmtM(T.fac) + '</strong></div><div><span>− Pagado</span><strong class="up">' + fmtM(T.pag) + '</strong><small class="muted">' + (T.fac ? pct(T.pag / T.fac * 100) + ' de lo facturado' : '') + '</small></div><div><span>= Saldo hoy</span><strong>' + fmtM(T.saldo) + '</strong></div></div>' +
+      '<div class="ag-ley cc-cruce"><div><span>Saldo hace 12 meses</span><strong>' + fmtM(antT) + '</strong></div><div><span>+ Facturado</span><strong>' + fmtM(T.fac) + '</strong></div><div><span>− Pagado</span><strong class="up">' + fmtM(T.pag) + '</strong><small class="muted">' + (T.fac ? pct(T.pag / T.fac * 100) + ' de lo facturado' : '') + '</small></div><div><span>= Saldo neto hoy</span><strong>' + fmtM(T.saldo) + '</strong><small class="muted">Deuda menos saldos a favor</small></div></div>' +
       (T.fac > 0 && T.pag < T.fac * 0.5 ? '<div class="nota" style="margin-top:12px">En Pixo los pagos de los últimos 12 meses son apenas el ' + pct(T.pag / T.fac * 100) + ' de lo facturado. Si los clientes pagan normalmente, los cobros se están registrando en otra base o en otras cuentas: hay que revisarlo con administración.</div>' : '') + '</section>';
   }
   var n = norm(CC.q), o = CC.orden;
@@ -1600,6 +1603,7 @@ function vCtacte(){
     if (o === 'vieja') return (b.diasVieja || -1) - (a.diasVieja || -1);
     if (o === 'razon') return a.razon < b.razon ? -1 : 1;
     if (o === 'fac') return b.fac - a.fac;
+    if (o === 'favor') return a.saldo - b.saldo;
     if (o === 'pag') return (a.fac ? a.pag / a.fac : 9) - (b.fac ? b.pag / b.fac : 9);
     return b.saldo - a.saldo;
   });
