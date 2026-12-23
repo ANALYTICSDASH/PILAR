@@ -753,6 +753,13 @@ function hechos(u){
   if (u.ruta){
     out.push('Tenés <strong>' + ents.length + ' paradas</strong> hoy en la ruta ' + u.ruta + '.');
     out.push(pend ? 'Te quedan <strong>' + pend + ' por entregar</strong>.' : 'Ya completaste todas las entregas de hoy.');
+  } else if (DATA.alcanceVentas === 'PLANTA' && !u.boca && DATA.clientesPlanta && DATA.clientesPlanta.meses && Object.keys(DATA.clientesPlanta.meses).length) {
+    // la venta que se mira es la facturacion de la Planta (comprobantes de Pixo), igual que en Ventas
+    var CP = DATA.clientesPlanta, cms = Object.keys(CP.meses).sort(), cm = cms[cms.length - 1], cpm = cms[cms.length - 2], M = CP.meses[cm];
+    var cur = M.porTipo ? plantaSel(M.porTipo, 'Todos') : {imp: M.imp || 0}, parcial = cm === CP.mesActual;
+    var ant = cpm && CP.meses[cpm].porTipo ? plantaSel(CP.meses[cpm].porTipo, 'Todos') : null, base = ant ? (parcial ? ant.hasta : ant.imp) : 0;
+    out.push('La Planta lleva facturado <strong>' + fmtM(cur.imp) + '</strong> en ' + mesNombre(cm) + (base ? ', ' + pct((cur.imp / base - 1) * 100, true) + ' contra ' + (parcial ? 'los mismos días de ' : '') + mesNombre(cpm) : '') + '.');
+    out.push('Hay <strong>' + ents.length + ' entregas</strong> programadas hoy, ' + pend + ' sin completar.');
   } else if (!m) {
     out.push('Todavía no hay ventas cargadas para ' + (u.boca ? 'tu boca' : u.zona ? 'tu zona' : 'la red') + '.');
   } else {
