@@ -359,7 +359,7 @@ tr.click:hover td:first-child{background:var(--surface-2)}
 .pc-top{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:4px}
 .pc-tot{margin-left:auto;font-weight:700}
 .ped-card p{font-size:13.5px;margin:0}
-.ped-pasos{list-style:none;display:grid;grid-template-columns:repeat(5,1fr);margin:12px 0 2px;padding:0}
+.ped-pasos{list-style:none;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));margin:12px 0 2px;padding:0}
 .ped-pasos li{position:relative;text-align:center;font-size:11.5px;color:var(--muted)}
 .ped-pasos li span{display:block;width:14px;height:14px;border-radius:50%;background:var(--bar);margin:0 auto 4px;position:relative;z-index:1}
 .ped-pasos li:not(:first-child)::before{content:"";position:absolute;top:6px;right:50%;width:100%;height:2px;background:var(--bar)}
@@ -487,7 +487,7 @@ function bocaPorId(id){ for (var i=0;i<BOCAS.length;i++) if (BOCAS[i].id === id)
 var DATA = {
   ventas: LS.get('ventas', []), metas: LS.get('metas', {}), diarias: LS.get('diarias', []), tickets: LS.get('tickets', []),
   clientesPlanta: LS.get('clientesPlanta', null), ctacte: LS.get('ctacte', null), tiposCli: LS.get('tiposCli', null), mp: LS.get('mp', null),
-  pedidos: normPedidos(LS.get('pedidos', null)), catalogo: LS.get('catalogo', null), asignables: LS.get('asignables', null),
+  pedidos: normPedidos(LS.get('pedidos', null)), catalogo: LS.get('catalogo', null), asignables: LS.get('asignables', null), rolPed: LS.get('rolPed', null),
   pedidosCfg: LS.get('pedidosCfg', null), lista: LS.get('lista', ''), listasPrecio: LS.get('listasPrecio', null), puedeListas: LS.get('puedeListas', false),
   ultimaSync: LS.get('ultimaSync', null), compras: LS.get('compras', null), miCuenta: LS.get('miCuenta', null), saldos: LS.get('saldos', null), anomalias: LS.get('anomalias', []), alcanceVentas: LS.get('alcanceVentas', 'PLANTA')
 };
@@ -626,7 +626,7 @@ function limpiarDatosLocales(conservarPendientes){
       localStorage.removeItem(k);
     });
   } catch (e) {}
-  DATA.ventas = []; DATA.metas = {}; DATA.diarias = []; DATA.anomalias = []; DATA.compras = null; DATA.miCuenta = null; DATA.saldos = null; DATA.tickets = []; DATA.clientesPlanta = null; DATA.ctacte = null; DATA.tiposCli = null; DATA.mp = null; DATA.pedidos = null; DATA.catalogo = null; DATA.asignables = null; DATA.lista = ''; DATA.listasPrecio = null; DATA.puedeListas = false; PED.draft = null; PROD.key = null; PROD.data = null; DATA.entregas = null; DATA.relev = null; DATA.ultimaSync = null;
+  DATA.ventas = []; DATA.metas = {}; DATA.diarias = []; DATA.anomalias = []; DATA.compras = null; DATA.miCuenta = null; DATA.saldos = null; DATA.tickets = []; DATA.clientesPlanta = null; DATA.ctacte = null; DATA.tiposCli = null; DATA.mp = null; DATA.pedidos = null; DATA.catalogo = null; DATA.asignables = null; DATA.rolPed = null; DATA.lista = ''; DATA.listasPrecio = null; DATA.puedeListas = false; PED.draft = null; PROD.key = null; PROD.data = null; DATA.entregas = null; DATA.relev = null; DATA.ultimaSync = null;
   FOTOS = {};
 }
 
@@ -680,6 +680,7 @@ function aplicarDatos(d){
   }
   if (d.catalogo){ DATA.catalogo = d.catalogo; LS.set('catalogo', d.catalogo); }
   if (d.asignables){ DATA.asignables = d.asignables; LS.set('asignables', d.asignables); }
+  if (d.rolPed){ DATA.rolPed = d.rolPed; LS.set('rolPed', d.rolPed); }
   if (d.pedidosCfg){ DATA.pedidosCfg = d.pedidosCfg; LS.set('pedidosCfg', d.pedidosCfg); }
   if ('miCuenta' in d){ DATA.miCuenta = d.miCuenta; LS.set('miCuenta', d.miCuenta); }
   if (d.saldos){ DATA.saldos = d.saldos; LS.set('saldos', d.saldos); }
@@ -2173,10 +2174,33 @@ function vAlertas(){
    MODULO G: PEDIDOS DE CLIENTES
    El cliente arma su pedido con la lista de precios; gerencia, ventas y producción lo gestionan y ven el consolidado del día.
    ========================================================== */
-var PED_EST = [['nuevo','Nuevo','info'],['ingresado','Ingresado','neutral'],['asignado','Asignado','neutral'],['en_curso','En curso','warn'],['enviado','Enviado','warn'],['entregado','Entregado','ok'],['anulado','Anulado','bad']];
+var PED_EST = [['nuevo','Nuevo','info'],['ingresado','Ingresado','neutral'],['asignado','Asignado','neutral'],['en_curso','En curso','warn'],['reparto','Asignado a reparto','warn'],['enviado','Enviado','warn'],['entregado','Entregado','ok'],['anulado','Anulado','bad']];
 var PED_IDX = {}; PED_EST.forEach(function(e, i){ PED_IDX[e[0]] = i; });
-var PED_LARGO = {nuevo:'Pedido recibido', ingresado:'Pedido ingresado', asignado:'Pedido asignado', en_curso:'Pedido en curso', enviado:'Pedido enviado', entregado:'Pedido entregado', anulado:'Pedido anulado'};
-var PED_SIG = {nuevo:['ingresado','Dar ingreso'], ingresado:['asignado','Asignar'], asignado:['en_curso','Pasar a en curso'], en_curso:['enviado','Marcar enviado'], enviado:['entregado','Marcar entregado']};
+var PED_LARGO = {nuevo:'Pedido recibido', ingresado:'Pedido ingresado', asignado:'Pedido asignado', en_curso:'Pedido en curso', reparto:'Asignado a reparto', enviado:'Pedido enviado', entregado:'Pedido entregado', anulado:'Pedido anulado'};
+/* Circuito: facturacion, gerencia o ventas asignan el pedido a un area; el area lo pone en curso y lo asigna a reparto;
+   logistica lo marca enviado cuando lo recibe y entregado cuando llega. Mismas reglas que en el servidor (pasosPermitidos_). */
+var PED_BOTON = {asignado:'Asignar a un área', en_curso:'Pasar a en curso', reparto:'Asignar a reparto', enviado:'Recibido: marcar enviado', entregado:'Marcar entregado'};
+var PED_ORDEN = ['asignado','en_curso','reparto','enviado','entregado'];
+function pedRol(){ var u = ST.user; return DATA.rolPed || {admin:!!u.admin, comercial:!!u.admin, logistica:!!u.admin, area:''}; }
+function normArea(s){ return String(s || '').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim(); }
+function pedPermitidos(p){
+  var r = pedRol(), e = p.estado, mia = r.admin || (r.area && (p.areaN || normArea(p.asignado)) === r.area), out = [];
+  if (r.admin) return PED_EST.map(function(x){ return x[0]; }).filter(function(x){ return x !== 'nuevo' && x !== 'ingresado' && x !== e; });
+  if (e === 'entregado' || e === 'anulado') return [];
+  if (r.comercial && ['nuevo','ingresado','asignado','en_curso'].indexOf(e) >= 0) out.push('asignado');
+  if (mia && e === 'asignado') out.push('en_curso');
+  if (mia && (e === 'asignado' || e === 'en_curso')) out.push('reparto');
+  if (r.logistica && e === 'reparto') out.push('enviado');
+  if (r.logistica && (e === 'enviado' || e === 'reparto')) out.push('entregado');
+  if (r.comercial) out.push('anulado');
+  return out;
+}
+/* Siguiente paso natural para el boton de la bandeja (el primero del circuito despues del estado actual que el usuario puede dar) */
+function pedSig(p){
+  var ok = pedPermitidos(p), desde = PED_ORDEN.indexOf(p.estado);
+  for (var i = desde + 1; i < PED_ORDEN.length; i++) if (ok.indexOf(PED_ORDEN[i]) >= 0 && !(PED_ORDEN[i] === 'entregado' && p.estado === 'reparto')) return [PED_ORDEN[i], PED_BOTON[PED_ORDEN[i]]];
+  return null;
+}
 var PED = {q:'', rub:'Todos', vista:'bandeja', filtro:'activos', buscar:'', dia:null, cons:'todos', armando:false, enviando:false, lim:30};
 var nf3 = new Intl.NumberFormat('es-AR', {maximumFractionDigits:3});
 function pesos(v){ return '$ ' + Math.round(v || 0).toLocaleString('es-AR'); }
@@ -2212,9 +2236,9 @@ function pedDiaTxt(iso){ var h = hoyISO(); return iso === h ? 'Hoy' : iso === su
 function pedCuando(p){ return pedDiaTxt(p.fecha) + ' ' + p.hora; }
 function pedPasos(p){
   if (p.estado === 'anulado') return '';
-  var pasos = ['ingresado','asignado','en_curso','enviado','entregado'], k = PED_IDX[p.estado];
+  var pasos = ['nuevo','asignado','en_curso','reparto','enviado','entregado'], k = PED_IDX[p.estado];
   return '<ol class="ped-pasos" aria-label="Avance del pedido">' + pasos.map(function(e){
-    var i = PED_IDX[e]; return '<li class="' + (i <= k ? 'on' : '') + (i === k ? ' act' : '') + '"><span></span><small>' + PED_EST[i][1] + '</small></li>';
+    var i = PED_IDX[e]; return '<li class="' + (i <= k ? 'on' : '') + (i === k ? ' act' : '') + '"><span></span><small>' + ({nuevo:'Recibido', reparto:'A reparto'}[e] || PED_EST[i][1]) + '</small></li>';
   }).join('') + '</ol>';
 }
 
@@ -2404,13 +2428,15 @@ function verPedido(nro, asignar){
     p.items.map(function(i){ return '<tr><td>' + esc(i.p) + (i.cod ? ' <small class="muted">' + esc(i.cod) + '</small>' : '') + '</td><td class="num"><strong>' + nf3.format(i.cant) + ' ' + uniTxt(i.uni) + '</strong></td><td class="num muted">' + pesos(i.pr) + ' / ' + uniTxt(i.prUn) + '</td><td class="num">' + (i.st == null ? 'A confirmar' : pesos(i.st)) + '</td></tr>'; }).join('') +
     '</tbody></table></div>' + (p.neto != null ? totalesHTML({tot:p.total, neto:p.neto, iva:p.total - p.neto}) : '<div class="ped-tot"><span>Total estimado</span><strong>' + pesos(p.total) + '</strong></div>');
   if (p.obs) h += '<p><strong>Observaciones:</strong> ' + esc(p.obs) + '</p>';
-  if (staff && (pedActivo(p) || u.admin)){
-    var sig = PED_SIG[p.estado], asig = pedAsignables();
+  var permit = staff ? pedPermitidos(p) : [];
+  if (staff && permit.length){
+    var sig = pedSig(p), asig = pedAsignables();
     h += '<section class="ped-gest"><h3>Gestionar</h3><div class="ped-gest-g">' +
       '<label class="fld"><span>Estado</span><select class="sel" id="peE" style="width:100%" onchange="document.getElementById(\'peAw\').style.display=this.value===\'asignado\'?\'\':\'none\'">' +
-      PED_EST.map(function(e){ var sel = asignar ? e[0] === 'asignado' : sig ? e[0] === sig[0] : e[0] === p.estado; return '<option value="' + e[0] + '"' + (sel ? ' selected' : '') + '>' + PED_LARGO[e[0]] + '</option>'; }).join('') + '</select></label>' +
-      '<label class="fld" id="peAw"' + ((asignar || (sig && sig[0] === 'asignado')) ? '' : ' style="display:none"') + '><span>Asignado a</span><select class="sel" id="peA" style="width:100%"><option value="">Elegí…</option>' +
-      asig.map(function(n){ return '<option' + (n === p.asignado ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('') + '</select></label></div>' +
+      '<option value="' + p.estado + '">Sin cambio (' + PED_LARGO[p.estado].toLowerCase() + ')</option>' +
+      permit.map(function(e){ var sel = asignar ? e === 'asignado' : sig ? e === sig[0] : false; return '<option value="' + e + '"' + (sel ? ' selected' : '') + '>' + (e === 'asignado' && p.asignado ? 'Reasignar a otra área' : PED_LARGO[e]) + '</option>'; }).join('') + '</select></label>' +
+      '<label class="fld" id="peAw"' + ((asignar || (sig && sig[0] === 'asignado')) ? '' : ' style="display:none"') + '><span>Área</span><select class="sel" id="peA" style="width:100%"><option value="">Elegí…</option>' +
+      asig.map(function(n){ return '<option' + (normArea(n) === normArea(p.asignado) ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('') + '</select></label></div>' +
       '<label class="fld"><span>Nota (opcional)</span><input id="peN" maxlength="200" placeholder="Ej.: faltan 2 kg de criollos, salen mañana"></label>' +
       '<div class="modal-acts"><button class="btn btn-ghost" onclick="cerrarModal()">Cerrar</button><button class="btn" onclick="pedGuardarEstado(\'' + p.nro + '\')">Guardar</button></div></section>';
   } else {
@@ -2423,12 +2449,12 @@ function verPedido(nro, asignar){
 function pedGuardarEstado(nro){
   var e = document.getElementById('peE').value, a = (document.getElementById('peA') || {}).value || '', n = document.getElementById('peN').value.trim();
   var p = pedPorNro(nro); if (!p) return;
-  if (e === 'asignado' && !a){ toast('Elegí a quién se asigna el pedido.'); return; }
+  if (e === 'asignado' && !a){ toast('Elegí el área a la que se asigna el pedido.'); return; }
   if (e === p.estado && !n && (e !== 'asignado' || a === p.asignado)){ cerrarModal(); return; }
   cerrarModal(); pedAplicar(p, e, a, n, 'estadoPedido');
 }
 function pedAvanzar(nro){
-  var p = pedPorNro(nro), sig = p && PED_SIG[p.estado]; if (!sig) return;
+  var p = pedPorNro(nro), sig = p && pedSig(p); if (!sig) return;
   if (sig[0] === 'asignado'){ var as = pedAsignables(); if (as.length === 1) pedAplicar(p, 'asignado', as[0], '', 'estadoPedido'); else verPedido(nro, true); return; }
   pedAplicar(p, sig[0], '', '', 'estadoPedido');
 }
@@ -2436,7 +2462,7 @@ function pedAvanzar(nro){
 function pedAplicar(p, estado, asignado, nota, accion){
   var u = ST.user, antes = JSON.parse(JSON.stringify(p));
   if (estado === 'ingresado' || !p.ingresadoPor) p.ingresadoPor = p.ingresadoPor || u.nombre;
-  if (estado === 'asignado') p.asignado = asignado;
+  if (estado === 'asignado'){ p.asignado = asignado; p.areaN = normArea(asignado); }
   p.estado = estado;
   var hh = {e:estado, u:u.nombre, t:new Date().toISOString()}; if (estado === 'asignado') hh.a = asignado; if (nota) hh.n = nota;
   p.hist.push(hh); guardarPedidos(); render();
@@ -2514,13 +2540,14 @@ function confirmarLista(){
 function vPedidos(){ return esCliente() ? vMisPedidos() : vPedidosPlanta(); }
 function vPedidosPlanta(){
   var L = pedidosTodos(), hoy = hoyISO();
-  var nuevos = L.filter(function(p){ return p.estado === 'nuevo'; }), proc = L.filter(function(p){ return PED_IDX[p.estado] >= 1 && PED_IDX[p.estado] <= 4; });
+  var nuevos = L.filter(function(p){ return p.estado === 'nuevo'; }), proc = L.filter(function(p){ return ['ingresado','asignado','en_curso','reparto','enviado'].indexOf(p.estado) >= 0; });
   var entHoy = L.filter(function(p){ return p.estado === 'entregado' && p.hist.length && p.hist[p.hist.length-1].t && isoLocal(new Date(p.hist[p.hist.length-1].t)) === hoy; });
   var deHoy = L.filter(function(p){ return p.proceso === hoy && p.estado !== 'anulado'; }), totHoy = 0; deHoy.forEach(function(p){ totHoy += p.total; });
   var puedeL = DATA.puedeListas;
   var h = '<div class="ph"><div><h1>Pedidos</h1><p>Pedidos de clientes a la Planta. Los nuevos llegan solos, sin recargar.</p></div>' + (puedeL ? '<div class="ph-actions"><button class="btn btn-ghost btn-sm" onclick="modalListas()">' + IC.subir + 'Listas de precios</button></div>' : '') + '</div>';
-  h += '<div class="kpis">' + kpi('Nuevos sin ingresar', '<span class="' + (nuevos.length ? 'down' : '') + '">' + nuevos.length + '</span>', nuevos.length ? 'Dales ingreso para que el cliente lo vea' : 'Todo ingresado', 'lead') +
-    kpi('En proceso', nf.format(proc.length), 'Ingresados, asignados, en curso o enviados') +
+  h += '<div class="kpis">' + (pedRol().comercial ? kpi('Nuevos sin asignar', '<span class="' + (nuevos.length ? 'down' : '') + '">' + nuevos.length + '</span>', nuevos.length ? 'Asignalos a un área' : 'Todo asignado', 'lead') :
+      kpi('Para hacer', nf.format(L.filter(function(p){ return pedSig(p); }).length), 'Pedidos esperando un paso de tu área', 'lead')) +
+    kpi('En proceso', nf.format(proc.length), 'Asignados, en curso, en reparto o enviados') +
     kpi('Para procesar hoy', nf.format(deHoy.length), pesos(totHoy) + ' estimados') +
     kpi('Entregados hoy', nf.format(entHoy.length), '') + '</div>';
   h += '<div class="toolbar" style="margin-top:16px"><div class="seg">' + [['bandeja','Bandeja'],['cons','Consolidado del día']].map(function(o){ return '<button class="' + (PED.vista === o[0] ? 'on' : '') + '" onclick="setPed(\'vista\',\'' + o[0] + '\')">' + o[1] + '</button>'; }).join('') + '</div></div>';
@@ -2540,7 +2567,7 @@ function vBandeja(L){
   if (!F.length) return h + '<p class="empty">' + (L.length ? 'Ningún pedido con este filtro.' : 'Todavía no entró ningún pedido. Cuando un cliente lo haga, aparece acá.') + '</p></section>';
   h += '<div class="tbl-wrap"><table><thead><tr><th>N°</th><th>Cliente</th><th>Ingresó</th><th>Se procesa</th><th class="num">Productos</th><th class="num">Estimado</th><th>Estado</th><th></th></tr></thead><tbody>' +
     F.slice(0, PED.lim).map(function(p){
-      var sig = PED_SIG[p.estado];
+      var sig = pedSig(p);
       return '<tr class="click' + (p.estado === 'nuevo' ? ' ped-nuevo' : '') + '" onclick="verPedido(\'' + p.nro + '\')"><td><strong>' + esc(p.nro) + '</strong></td><td><strong>' + esc(p.nombre) + '</strong>' + (p.clasif ? '<br><small class="muted">' + esc(p.clasif) + '</small>' : '') + (p.cliente ? ' ' + saldoChip(p.cliente) : '') + '</td>' +
         '<td>' + pedCuando(p) + (p.fuera ? '<br><span class="chip warn">Fuera de horario</span>' : '') + '</td><td>' + pedDiaTxt(p.proceso) + '</td><td class="num">' + p.items.length + '</td><td class="num">' + pesos(p.total) + '</td>' +
         '<td>' + pedChip(p.estado) + (p.asignado && pedActivo(p) ? '<br><small class="muted">' + esc(p.asignado) + '</small>' : '') + '</td>' +
@@ -2573,7 +2600,7 @@ function vConsolidado(L){
   var C = consolidar(L, PED.dia, PED.cons), nuevos = C.pedidos.filter(function(p){ return p.estado === 'nuevo'; }).length;
   var h = '<section class="panel" style="margin-top:12px"><div class="toolbar" style="margin-bottom:12px">' +
     '<label>Día <select class="sel" onchange="setPed(\'dia\',this.value)">' + lista.map(function(d){ return '<option value="' + d + '"' + (d === PED.dia ? ' selected' : '') + '>' + pedDiaTxt(d) + ' ' + fechaDe(d).toLocaleDateString('es-AR', {day:'2-digit', month:'2-digit'}) + '</option>'; }).join('') + '</select></label>' +
-    '<div class="seg">' + [['todos','Todos los pedidos'],['ingresados','Solo ingresados']].map(function(o){ return '<button class="' + (PED.cons === o[0] ? 'on' : '') + '" onclick="setPed(\'cons\',\'' + o[0] + '\')">' + o[1] + '</button>'; }).join('') + '</div>' +
+    '<div class="seg">' + [['todos','Todos los pedidos'],['ingresados','Solo asignados']].map(function(o){ return '<button class="' + (PED.cons === o[0] ? 'on' : '') + '" onclick="setPed(\'cons\',\'' + o[0] + '\')">' + o[1] + '</button>'; }).join('') + '</div>' +
     (C.filas.length ? '<button class="btn btn-ghost btn-sm" onclick="bajarConsolidado()">Descargar Excel</button><button class="btn btn-ghost btn-sm" onclick="window.print()">Imprimir</button>' : '') + '</div>';
   if (!C.pedidos.length) return h + '<p class="empty">No hay pedidos para procesar ' + pedDiaTxt(PED.dia).toLowerCase() + '.</p></section>';
   h += '<p class="muted" style="margin-bottom:10px">' + C.pedidos.length + (C.pedidos.length === 1 ? ' pedido' : ' pedidos') + ' de ' + Object.keys(C.pedidos.reduce(function(m, p){ m[p.nombre] = 1; return m; }, {})).length + ' clientes, ' + C.filas.length + ' productos.' +
