@@ -1471,7 +1471,16 @@ function vDashComparar(u, todas, multi){
    MODULO E: CUENTAS CORRIENTES (Excel de saldos de Pixo)
    El Excel se carga tal cual lo exporta administracion. Cada carga reemplaza todo.
    ========================================================== */
-var CC = {q:'', orden:'saldo', lim:25, tipo:'Todos'};
+var CC = {q:'', orden:'saldo', lim:25, tipo:'SIN_SUC'};
+/* Filtro por tipo de cliente: por defecto sin sucursales (locales propios), porque su cuenta es interna y no es deuda de clientes */
+function ccTipoOk(c){ var t = tipoCliente(c.id) || 'Sin categoría'; return CC.tipo === 'Todos' || (CC.tipo === 'SIN_SUC' ? t !== 'SUCURSAL' : t === CC.tipo); }
+function ccTipoTxt(t){ return t === 'Todos' ? 'Todos los clientes' : t === 'SIN_SUC' ? 'Sin sucursales (clientes reales)' : t.charAt(0) + t.slice(1).toLowerCase(); }
+/* Totales de un subconjunto de clientes (el filtro de tipo cambia todos los numeros de la pantalla, no solo la tabla) */
+function ccTotales(L){
+  var t = {saldo:0, tramos:[0,0,0,0], deudores:0, aFavor:0, fac:0, pag:0};
+  L.forEach(function(c){ t.saldo += c.saldo; t.fac += c.fac || 0; t.pag += c.pag || 0; if (c.saldo > 0.5) t.deudores++; else if (c.saldo < -0.5) t.aFavor++; c.tramos.forEach(function(v, k){ t.tramos[k] += v; }); });
+  return t;
+}
 var CC_TRAMOS = [['0 a 30 días',30,'ok'],['31 a 60 días',60,'warn'],['61 a 90 días',90,'bad'],['Más de 90 días',1e9,'bad2']];
 function fechaCC(v){
   if (typeof v === 'number' && v > 20000){ var d = new Date(Math.round((v - 25569) * 864e5)); return d.getUTCFullYear() + '-' + pad2(d.getUTCMonth()+1) + '-' + pad2(d.getUTCDate()); }
@@ -1552,6 +1561,16 @@ function vCtacte(){
   var boton = puede ? '<div class="ph-actions"><label class="btn ' + (auto ? 'btn-ghost ' : '') + 'btn-sm" tabindex="0">' + IC.subir + (auto ? 'Cargar Excel (respaldo)' : 'Cargar cuentas corrientes') + '<input type="file" accept=".xlsx,.xls" hidden onchange="onExcelCC(this.files[0]);this.value=\'\'"></label></div>' : '';
   var h = '<div class="ph"><div><h1>Cuentas corrientes</h1><p>' + (auto ? 'Saldos de todos los clientes, tomados de Pixo automáticamente cada hora. Última actualización: ' + fechaCorta(DATA.ctacte.meta.fecha) : R ? 'Saldos al ' + fechaDe(R.ref).toLocaleDateString('es-AR') + ', cargados por ' + esc(DATA.ctacte.meta.usuario || '-') + ' desde ' + esc(DATA.ctacte.meta.archivo || 'el Excel') + '.' : 'Clientes mayoristas de la Planta.') + '</p></div>' + boton + '</div>';
   if (!R) return h + '<div class="panel empty">Todavía no se cargó el reporte de saldos. ' + (puede ? 'Exportalo de Pixo como siempre y subilo con el botón Cargar cuentas corrientes.' : 'Cuando administración lo cargue, aparece acá.') + '</div>';
+  var hayTipos = DATA.tiposCli && Object.keys(DATA.tiposCli).length, tiposCC = {};
+  if (hayTipos){
+    R.clientes.forEach(function(c){ tiposCC[tipoCliente(c.id) || 'Sin categoría'] = 1; });
+    if (CC.tipo !== 'Todos' && CC.tipo !== 'SIN_SUC' && !tiposCC[CC.tipo]) CC.tipo = 'SIN_SUC';
+    var suc = R.clientes.filter(function(c){ return tipoCliente(c.id) === 'SUCURSAL'; }), sucS = suc.reduce(function(a, c){ return a + c.saldo; }, 0);
+    h += '<div class="toolbar" style="margin-bottom:14px"><label>Clientes <select class="sel" onchange="setCC(\'tipo\',this.value)" aria-label="Tipo de cliente">' +
+      ['SIN_SUC','Todos'].concat(Object.keys(tiposCC).sort()).map(function(t){ return '<option value="' + esc(t) + '"' + (t === CC.tipo ? ' selected' : '') + '>' + esc(ccTipoTxt(t)) + '</option>'; }).join('') + '</select></label>' +
+      (CC.tipo === 'SIN_SUC' && suc.length ? '<small class="muted">No incluye ' + suc.length + (suc.length === 1 ? ' sucursal' : ' sucursales') + ' (' + fmtM(sucS) + '): es cuenta interna de la Planta con sus locales.</small>' : '') + '</div>';
+    R = Object.assign({}, R, {clientes: R.clientes.filter(ccTipoOk)}); R.tot = ccTotales(R.clientes);
+  }
   var T = R.tot, dias = diasEntre(R.ref, hoyISO());
   var sinV = !!DATA.ctacte.meta.sinVenc;
   var nPend = (DATA.ctacte.meta.pend || []).length;
@@ -1576,9 +1595,7 @@ function vCtacte(){
       (T.fac > 0 && T.pag < T.fac * 0.5 ? '<div class="nota" style="margin-top:12px">En Pixo los pagos de los últimos 12 meses son apenas el ' + pct(T.pag / T.fac * 100) + ' de lo facturado. Si los clientes pagan normalmente, los cobros se están registrando en otra base o en otras cuentas: hay que revisarlo con administración.</div>' : '') + '</section>';
   }
   var n = norm(CC.q), o = CC.orden;
-  var hayTipos = DATA.tiposCli && Object.keys(DATA.tiposCli).length, tiposCC = {};
-  if (hayTipos) R.clientes.forEach(function(c){ tiposCC[tipoCliente(c.id) || 'Sin categoría'] = 1; });
-  var L = R.clientes.filter(function(c){ return (!n || norm(c.razon).indexOf(n) >= 0 || norm(c.id).indexOf(n) >= 0) && (CC.tipo === 'Todos' || (tipoCliente(c.id) || 'Sin categoría') === CC.tipo); }).slice().sort(function(a, b){
+  var L = R.clientes.filter(function(c){ return !n || norm(c.razon).indexOf(n) >= 0 || norm(c.id).indexOf(n) >= 0; }).slice().sort(function(a, b){
     if (o === 'v90') return b.tramos[3] - a.tramos[3] || b.saldo - a.saldo;
     if (o === 'vieja') return (b.diasVieja || -1) - (a.diasVieja || -1);
     if (o === 'razon') return a.razon < b.razon ? -1 : 1;
@@ -1589,7 +1606,7 @@ function vCtacte(){
   var th = function(k, t, cls){ return '<th class="sort' + (cls ? ' ' + cls : '') + (o === k ? ' on' : '') + '" onclick="setCC(\'orden\',\'' + k + '\')">' + t + (o === k ? ' ▾' : '') + '</th>'; };
   h += '<section class="panel" style="margin-top:16px"><div class="panel-h"><h2>Clientes</h2><p>Una línea por cliente: saldo y deuda por días de atraso. Tocá un cliente para ver su resumen</p></div>' +
     '<div class="toolbar" style="margin-bottom:10px"><input id="ccQ" class="sel prod-q" style="margin:0" placeholder="Buscar cliente" value="' + esc(CC.q) + '" oninput="setCC(\'q\',this.value)" aria-label="Buscar cliente">' +
-    (hayTipos ? '<select class="sel" onchange="setCC(\'tipo\',this.value)" aria-label="Tipo de cliente">' + ['Todos'].concat(Object.keys(tiposCC).sort()).map(function(t){ return '<option' + (t === CC.tipo ? ' selected' : '') + '>' + esc(t) + '</option>'; }).join('') + '</select>' : '') + '</div>' +
+'</div>' +
     (L.length ? '<div class="tbl-wrap"><table><thead><tr>' + th('razon','Cliente') + th('saldo','Saldo','num') + (cruce ? th('fac','Facturado 12 m','num') + th('pag','Pagado 12 m','num') : '') + '<th class="num">0-30</th><th class="num">31-60</th><th class="num">61-90</th>' + th('v90','+90','num') + th('vieja', auto ? 'Vencimiento más viejo' : 'Factura abierta más vieja','num') + '<th class="num">Último pago</th></tr></thead><tbody>' +
       L.slice(0, CC.lim).map(function(c){
         var cel = function(v, k){ return '<td class="num' + (v > 0.5 && k >= 2 ? ' down' : '') + '">' + (v > 0.5 ? fmtM(v) : '<span class="muted">-</span>') + '</td>'; };
