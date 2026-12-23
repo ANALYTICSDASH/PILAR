@@ -1584,7 +1584,7 @@ function vCtacte(){
   var c90 = R.clientes.filter(function(c){ return c.tramos[3] >= 1000; }).length;
   // la deuda es la suma de lo que deben los clientes; los saldos a favor van aparte y no la achican
   h += '<div class="kpis">' + kpi('Total adeudado', fmtM(T.deuda || 0), T.deudores + (T.deudores === 1 ? ' cliente con deuda' : ' clientes con deuda'), 'lead') +
-    kpi('Saldos a favor', fmtM(T.favor || 0), T.aFavor ? T.aFavor + (T.aFavor === 1 ? ' cliente' : ' clientes') + ' con crédito. No se restan de la deuda' : 'Ningún cliente con crédito', '', T.aFavor ? '<button class="btn btn-ghost btn-sm" style="margin-top:8px" onclick="setCC(\'orden\',\'favor\');document.getElementById(\'ccQ\').scrollIntoView({behavior:\'smooth\'})">Ver quiénes</button>' : '') +
+    kpi('Saldos a favor', fmtM(T.favor || 0), T.aFavor ? T.aFavor + (T.aFavor === 1 ? ' cliente' : ' clientes') + ' con crédito. No se restan de la deuda' : 'Ningún cliente con crédito', '', T.aFavor ? '<button class="btn btn-ghost btn-sm" style="margin-top:8px" onclick="setCC(\'orden\',CC.orden === \'favor\' ? \'saldo\' : \'favor\');if (CC.orden === \'favor\') document.getElementById(\'ccQ\').scrollIntoView({behavior:\'smooth\'})">' + (CC.orden === 'favor' ? 'Volver a la deuda' : 'Ver quiénes') + '</button>' : '') +
     (sinV ? kpi('Arriba del límite', nf.format(R.clientes.filter(function(c){ return c.saldo > (DATA.saldos && DATA.saldos.limite || 2e6); }).length), 'Deben más de ' + fmtM(DATA.saldos && DATA.saldos.limite || 2e6) + ': no pueden hacer pedidos') : kpi('Más de 90 días', fmtM(T.tramos[3]), pct(T.tramos[3] / deuda * 100) + ' de la deuda, ' + c90 + (c90 === 1 ? ' cliente' : ' clientes')) +
     '') +
     kpi('Concentración', pct(top5 / deuda * 100), 'de la deuda está en los 5 clientes que más deben') + '</div>';
@@ -1610,6 +1610,7 @@ function vCtacte(){
   var th = function(k, t, cls){ return '<th class="sort' + (cls ? ' ' + cls : '') + (o === k ? ' on' : '') + '" onclick="setCC(\'orden\',\'' + k + '\')">' + t + (o === k ? ' ▾' : '') + '</th>'; };
   h += '<section class="panel" style="margin-top:16px"><div class="panel-h"><h2>Clientes</h2><p>Una línea por cliente: saldo y deuda por días de atraso. Tocá un cliente para ver su resumen</p></div>' +
     '<div class="toolbar" style="margin-bottom:10px"><input id="ccQ" class="sel prod-q" style="margin:0" placeholder="Buscar cliente" value="' + esc(CC.q) + '" oninput="setCC(\'q\',this.value)" aria-label="Buscar cliente">' +
+    (o === 'favor' ? '<span class="chip info">Primero los saldos a favor</span><button class="btn btn-sm" onclick="setCC(\'orden\',\'saldo\')">Volver a ordenar por deuda</button>' : '') +
 '</div>' +
     (L.length ? '<div class="tbl-wrap"><table><thead><tr>' + th('razon','Cliente') + th('saldo','Saldo','num') + (cruce ? th('fac','Facturado 12 m','num') + th('pag','Pagado 12 m','num') : '') + '<th class="num">0-30</th><th class="num">31-60</th><th class="num">61-90</th>' + th('v90','+90','num') + th('vieja', auto ? 'Vencimiento más viejo' : 'Factura abierta más vieja','num') + '<th class="num">Último pago</th></tr></thead><tbody>' +
       L.slice(0, CC.lim).map(function(c){
