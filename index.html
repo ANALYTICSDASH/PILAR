@@ -168,6 +168,11 @@ main{padding:28px clamp(16px,3vw,36px) 48px;width:100%;max-width:1320px;min-widt
 .kpi.lead .up{color:#8EE0AE}.kpi.lead .down{color:#FF9F85}
 .kpi.lead .bar{background:rgba(255,255,255,.12);border-color:transparent}
 .chart{width:100%;height:auto;display:block}
+.chart .cil{transform-box:fill-box;transform-origin:50% 100%;animation:crece .7s cubic-bezier(.2,.8,.2,1) both}
+.chart .cartel{animation:aparece .4s .55s both}
+@keyframes crece{from{transform:scaleY(0)}to{transform:scaleY(1)}}
+@keyframes aparece{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.chart .cil,.chart .cartel{animation:none}}
 .mix{display:grid;gap:12px}
 .mix-row{display:grid;grid-template-columns:1fr auto;gap:4px 12px;align-items:baseline}
 .mix-row .bar{grid-column:1/-1}
@@ -843,16 +848,43 @@ function vHub(){
    ========================================================== */
 function kpi(l, v, s, cls, extra){ return '<div class="kpi' + (cls ? ' ' + cls : '') + '"><div class="l">' + l + '</div><div class="v">' + v + '</div>' + (s ? '<div class="s">' + s + '</div>' : '') + (extra || '') + '</div>'; }
 function deltaHTML(v, ref){ if (v == null || isNaN(v)) return 'Sin mes anterior'; return '<span class="' + (v >= 0 ? 'up' : 'down') + '">' + pct(v, true) + '</span> contra ' + ref; }
+/* Barras con volumen: cilindros con brillo, sombra en el piso, tapa superior y crecimiento animado.
+   El volumen es solo de luz (sin perspectiva), asi la altura sigue siendo la que se compara. */
+var CIL_N = 0;
+function cilDefs(id){
+  return '<defs><linearGradient id="' + id + '" x1="0" x2="1" y1="0" y2="0">' +
+    '<stop offset="0" stop-color="#000" stop-opacity=".22"/><stop offset=".28" stop-color="#fff" stop-opacity=".38"/>' +
+    '<stop offset=".45" stop-color="#fff" stop-opacity=".12"/><stop offset=".8" stop-color="#000" stop-opacity=".05"/><stop offset="1" stop-color="#000" stop-opacity=".28"/></linearGradient>' +
+    '<radialGradient id="' + id + 's"><stop offset="0" stop-color="#000" stop-opacity=".22"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient></defs>';
+}
+function cilindro(id, x, y, w, h, color, i, titulo){
+  var ry = Math.min(w * 0.16, 7), base = y + h, d = (i * 0.045).toFixed(2);
+  return '<ellipse cx="' + (x + w / 2).toFixed(1) + '" cy="' + base.toFixed(1) + '" rx="' + (w * 0.78).toFixed(1) + '" ry="' + (ry * 1.4).toFixed(1) + '" fill="url(#' + id + 's)"/>' +
+    '<g class="cil" style="animation-delay:' + d + 's"><title>' + titulo + '</title>' +
+    '<path d="M' + x.toFixed(1) + ' ' + y.toFixed(1) + 'V' + base.toFixed(1) + 'a' + (w / 2).toFixed(1) + ' ' + ry.toFixed(1) + ' 0 0 0 ' + w.toFixed(1) + ' 0V' + y.toFixed(1) + 'Z" fill="' + color + '"/>' +
+    '<path d="M' + x.toFixed(1) + ' ' + y.toFixed(1) + 'V' + base.toFixed(1) + 'a' + (w / 2).toFixed(1) + ' ' + ry.toFixed(1) + ' 0 0 0 ' + w.toFixed(1) + ' 0V' + y.toFixed(1) + 'Z" fill="url(#' + id + ')"/>' +
+    '<ellipse cx="' + (x + w / 2).toFixed(1) + '" cy="' + y.toFixed(1) + '" rx="' + (w / 2).toFixed(1) + '" ry="' + ry.toFixed(1) + '" fill="' + color + '"/>' +
+    '<ellipse cx="' + (x + w / 2).toFixed(1) + '" cy="' + y.toFixed(1) + '" rx="' + (w / 2).toFixed(1) + '" ry="' + ry.toFixed(1) + '" fill="#fff" fill-opacity=".35"/></g>';
+}
+/* Etiqueta tipo cartel para el valor destacado */
+function cartel(x, y, txt){
+  var w = Math.max(44, txt.length * 7.6 + 18);
+  return '<g class="cartel"><rect x="' + (x - w / 2).toFixed(1) + '" y="' + (y - 26).toFixed(1) + '" width="' + w.toFixed(1) + '" height="22" rx="11" fill="var(--ink)"/>' +
+    '<path d="M' + (x - 5).toFixed(1) + ' ' + (y - 4.5).toFixed(1) + 'L' + x.toFixed(1) + ' ' + (y + 1).toFixed(1) + 'L' + (x + 5).toFixed(1) + ' ' + (y - 4.5).toFixed(1) + 'Z" fill="var(--ink)"/>' +
+    '<text x="' + x.toFixed(1) + '" y="' + (y - 11).toFixed(1) + '" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--ink-text)">' + txt + '</text></g>';
+}
 function barsSVG(vals, labels, hi){
-  var W = angosto() ? 380 : 620, H = 230, pad = angosto() ? 10 : 28, n = vals.length, max = Math.max.apply(null, vals.concat([1]));
-  var bw = (W - pad*2) / n, g = '';
+  var W = angosto() ? 380 : 620, H = 240, pad = angosto() ? 10 : 28, n = vals.length, max = Math.max.apply(null, vals.concat([1]));
+  var bw = (W - pad*2) / n, id = 'cil' + (++CIL_N), g = cilDefs(id);
   vals.forEach(function(v, i){
-    var h = (H - 70) * v / max, x = pad + i*bw + bw*0.18, y = H - 34 - h, w = bw*0.64;
-    g += '<rect x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + w.toFixed(1) + '" height="' + Math.max(h,1).toFixed(1) + '" rx="7" fill="' + (i === hi ? 'var(--pilar)' : 'var(--bar)') + '"><title>' + labels[i] + ': ' + fmt$(v) + '</title></rect>';
-    if (n <= 13 || i === hi) g += '<text x="' + (x + w/2).toFixed(1) + '" y="' + (y - 8).toFixed(1) + '" text-anchor="middle" font-size="12.5" font-weight="' + (i === hi ? 700 : 500) + '" fill="var(--' + (i === hi ? 'text' : 'muted') + ')">' + fmtM(v).replace('$ ','') + '</text>';
-    if (n <= 13 || i % 5 === 0 || i === hi) g += '<text x="' + (x + w/2).toFixed(1) + '" y="' + (H - 12) + '" text-anchor="middle" font-size="13" fill="var(--muted)">' + labels[i] + '</text>';
+    var h = Math.max((H - 84) * v / max, 2), w = Math.min(bw * 0.6, 46), x = pad + i*bw + (bw - w) / 2, y = H - 40 - h, cx = x + w / 2;
+    g += cilindro(id, x, y, w, h, i === hi ? 'var(--pilar)' : 'var(--bar)', i, labels[i] + ': ' + fmt$(v));
+    var ry = Math.min(w * 0.16, 7);
+    if (i === hi) g += cartel(cx, y - ry - 4, fmtM(v).replace('$ ',''));
+    else if (n <= 13) g += '<text x="' + cx.toFixed(1) + '" y="' + (y - ry - 6).toFixed(1) + '" text-anchor="middle" font-size="12" font-weight="500" fill="var(--muted)">' + fmtM(v).replace('$ ','') + '</text>';
+    if (n <= 13 || i % 5 === 0 || i === hi) g += '<text x="' + cx.toFixed(1) + '" y="' + (H - 12) + '" text-anchor="middle" font-size="13" font-weight="' + (i === hi ? 700 : 400) + '" fill="var(--' + (i === hi ? 'text' : 'muted') + ')">' + labels[i] + '</text>';
   });
-  return '<svg class="chart" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Venta por mes">' + g + '</svg>';
+  return '<svg class="chart" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Gráfico de barras">' + g + '</svg>';
 }
 /* Mix de productos ordenado de mayor a menor venta. Con muchas familias muestra las 10 primeras y un boton para ver el resto. */
 var MIX_TOPE = 10;
@@ -2741,7 +2773,7 @@ function paretoSVG(L, total){
   var bars = top.map(function(x, i){ return {n:String(i + 1), r:x.r, v:Math.max(0, x.imp12), a:x.a}; });
   if (resto > 0) bars.push({n:'Resto', r:(L.length - N) + ' proveedores más', v:resto, a:false, resto:true});
   var W = ang ? 380 : 760, H = 290, pl = ang ? 8 : 16, pr = ang ? 34 : 44, pt = 22, pb = 40, iw = W - pl - pr, ih = H - pt - pb, bw = iw / bars.length;
-  var max = Math.max.apply(null, bars.map(function(b){ return b.v; }).concat([1])), acum = 0, pts = [], g = '';
+  var max = Math.max.apply(null, bars.map(function(b){ return b.v; }).concat([1])), acum = 0, pts = [], cid = 'cil' + (++CIL_N), g = cilDefs(cid);
   var y80 = pt + ih * 0.2;
   g += '<line x1="' + pl + '" x2="' + (W - pr) + '" y1="' + y80.toFixed(1) + '" y2="' + y80.toFixed(1) + '" stroke="var(--muted)" stroke-dasharray="4 4" stroke-width="1"/>' +
     '<text x="' + (W - pr + 6) + '" y="' + (y80 + 4).toFixed(1) + '" font-size="12" fill="var(--muted)">80%</text>' +
@@ -2750,7 +2782,7 @@ function paretoSVG(L, total){
     var h = ih * b.v / max, x = pl + i * bw + bw * 0.14, w = bw * 0.72, y = pt + ih - h;
     acum += b.v; var cy = pt + ih * (1 - acum / total);
     pts.push([pl + i * bw + bw / 2, cy]);
-    g += '<rect x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + w.toFixed(1) + '" height="' + Math.max(h, 1).toFixed(1) + '" rx="' + Math.min(6, w / 3).toFixed(1) + '" fill="' + (b.a ? 'var(--pilar)' : 'var(--bar)') + '"><title>' + esc(b.r) + ': ' + fmt$(b.v) + ' (' + pct(b.v / total * 100) + ')</title></rect>' +
+    g += cilindro(cid, x, y, w, Math.max(h, 2), b.a ? 'var(--pilar)' : 'var(--bar)', i, esc(b.r) + ': ' + fmt$(b.v) + ' (' + pct(b.v / total * 100) + ')') +
       '<text x="' + (x + w / 2).toFixed(1) + '" y="' + (H - pb + 18) + '" text-anchor="middle" font-size="' + (b.resto ? 11.5 : 12.5) + '" fill="var(--muted)">' + b.n + '</text>';
   });
   g += '<polyline points="' + pts.map(function(p){ return p[0].toFixed(1) + ',' + p[1].toFixed(1); }).join(' ') + '" fill="none" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round"/>' +
