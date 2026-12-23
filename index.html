@@ -308,6 +308,8 @@ tr.click:hover td:first-child{background:var(--surface-2)}
 /* Alertas */
 .alert{display:grid;grid-template-columns:auto 1fr auto;gap:14px;align-items:center;padding:14px 16px;border:1.5px solid var(--line);border-radius:14px;background:var(--surface);cursor:pointer;text-align:left;width:100%}
 .alert:hover{border-color:var(--text)}
+.alert-fila{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center}
+@media (max-width:560px){.alert-fila{grid-template-columns:1fr}.alert-fila>.btn{justify-self:end}}
 .alert .dot{width:12px;height:12px;border-radius:50%}
 .alerta-g{display:grid;gap:8px;padding:16px}
 .alerta-g .panel-h{margin-bottom:2px}
@@ -493,7 +495,7 @@ function bocaPorId(id){ for (var i=0;i<BOCAS.length;i++) if (BOCAS[i].id === id)
 var DATA = {
   ventas: LS.get('ventas', []), metas: LS.get('metas', {}), diarias: LS.get('diarias', []), tickets: LS.get('tickets', []),
   clientesPlanta: LS.get('clientesPlanta', null), ctacte: LS.get('ctacte', null), tiposCli: LS.get('tiposCli', null), mp: LS.get('mp', null),
-  pedidos: normPedidos(LS.get('pedidos', null)), catalogo: LS.get('catalogo', null), asignables: LS.get('asignables', null), rolPed: LS.get('rolPed', null),
+  pedidos: normPedidos(LS.get('pedidos', null)), catalogo: LS.get('catalogo', null), asignables: LS.get('asignables', null), descartadas: LS.get('descartadas', {}), rolPed: LS.get('rolPed', null),
   pedidosCfg: LS.get('pedidosCfg', null), lista: LS.get('lista', ''), listasPrecio: LS.get('listasPrecio', null), puedeListas: LS.get('puedeListas', false),
   ultimaSync: LS.get('ultimaSync', null), compras: LS.get('compras', null), miCuenta: LS.get('miCuenta', null), saldos: LS.get('saldos', null), anomalias: LS.get('anomalias', []), alcanceVentas: LS.get('alcanceVentas', 'PLANTA')
 };
@@ -632,7 +634,7 @@ function limpiarDatosLocales(conservarPendientes){
       localStorage.removeItem(k);
     });
   } catch (e) {}
-  DATA.ventas = []; DATA.metas = {}; DATA.diarias = []; DATA.anomalias = []; DATA.compras = null; DATA.miCuenta = null; DATA.saldos = null; DATA.tickets = []; DATA.clientesPlanta = null; DATA.ctacte = null; DATA.tiposCli = null; DATA.mp = null; DATA.pedidos = null; DATA.catalogo = null; DATA.asignables = null; DATA.rolPed = null; DATA.lista = ''; DATA.listasPrecio = null; DATA.puedeListas = false; PED.draft = null; PROD.key = null; PROD.data = null; DATA.entregas = null; DATA.relev = null; DATA.ultimaSync = null;
+  DATA.ventas = []; DATA.metas = {}; DATA.diarias = []; DATA.anomalias = []; DATA.compras = null; DATA.miCuenta = null; DATA.saldos = null; DATA.tickets = []; DATA.clientesPlanta = null; DATA.ctacte = null; DATA.tiposCli = null; DATA.mp = null; DATA.pedidos = null; DATA.catalogo = null; DATA.asignables = null; DATA.rolPed = null; DATA.descartadas = {}; DATA.lista = ''; DATA.listasPrecio = null; DATA.puedeListas = false; PED.draft = null; PROD.key = null; PROD.data = null; DATA.entregas = null; DATA.relev = null; DATA.ultimaSync = null;
   FOTOS = {};
 }
 
@@ -668,6 +670,7 @@ function aplicarDatos(d){
     DATA.ultimoCompleto = Date.now();
   }
   if (d.rutas){ RUTAS = d.rutas; LS.set('rutas', RUTAS); }
+  if (d.descartadas){ DATA.descartadas = d.descartadas; LS.set('descartadas', d.descartadas); }
   if (d.diarias){ DATA.diarias = d.diarias; LS.set('diarias', d.diarias); }
   if (d.tickets){ DATA.tickets = d.tickets; LS.set('tickets', d.tickets); }
   if ('ctacte' in d){ DATA.ctacte = d.ctacte; LS.set('ctacte', d.ctacte); }
@@ -2108,7 +2111,27 @@ var ALERTA_CFG = {
   minDias: 3                          // dias completos del mes antes de comparar
 };
 function mesAnteriorDe(m){ var y = +m.slice(0,4), mm = +m.slice(5,7) - 1; if (mm < 1){ mm = 12; y--; } return y + '-' + pad2(mm); }
-function calcAlertas(u){
+/* Alertas descartadas (compartidas por todos): la clave identifica la alerta sin sus numeros; si el texto cambia, vuelve */
+function alertaClave(a){ return a.mod + '|' + a.boca + '|' + String(a.txt).replace(/[\d.,]+/g, '#').slice(0, 100); }
+// lo que tiene que cambiar para que vuelva: los importes y cantidades (no los dias que pasan, que cambian solos cada dia)
+function alertaFirma(a){ return String(a.txt).replace(/\d+ días/g, '').slice(0, 200); }
+function alertaDescartada(a){ var d = (DATA.descartadas || {})[alertaClave(a)]; return d && d.f === alertaFirma(a) ? d : null; }
+function calcAlertas(u, conDescartadas){ var A = calcAlertasTodas(u); return conDescartadas ? A : A.filter(function(a){ return !alertaDescartada(a); }); }
+function descartarAlerta(i){
+  var a = (ST.alertasVis || [])[i]; if (!a) return;
+  var k = alertaClave(a), antes = Object.assign({}, DATA.descartadas || {});
+  DATA.descartadas = Object.assign({}, antes); DATA.descartadas[k] = {f:alertaFirma(a), u:ST.user.nombre, t:new Date().toISOString()}; render();
+  api('descartarAlerta', {k:k, f:alertaFirma(a)}).then(function(r){ if (!r || !r.ok) throw new Error((r && r.error) || 'No se pudo descartar.'); DATA.descartadas = r.descartadas; LS.set('descartadas', r.descartadas); toast('Alerta descartada para todos. Vuelve si la situación cambia.'); render(); })
+    .catch(function(e){ DATA.descartadas = antes; render(); toast(esc(e.message), 6000); });
+}
+function restaurarAlerta(i){
+  var a = (ST.alertasVis || [])[i]; if (!a) return;
+  var k = alertaClave(a), antes = Object.assign({}, DATA.descartadas || {});
+  DATA.descartadas = Object.assign({}, antes); delete DATA.descartadas[k]; render();
+  api('restaurarAlerta', {k:k}).then(function(r){ if (!r || !r.ok) throw new Error((r && r.error) || 'No se pudo restaurar.'); DATA.descartadas = r.descartadas; LS.set('descartadas', r.descartadas); render(); })
+    .catch(function(e){ DATA.descartadas = antes; render(); toast(esc(e.message), 6000); });
+}
+function calcAlertasTodas(u){
   var out = [], C = ALERTA_CFG, hoy = diaMas(0), mesAct = hoy.slice(0, 7), mesAnt = mesAnteriorDe(mesAct);
   var completos = +hoy.slice(8) - 1, diasMesAnt = new Date(+mesAnt.slice(0,4), +mesAnt.slice(5,7), 0).getDate();
   var diasMes = new Date(+mesAct.slice(0,4), +mesAct.slice(5,7), 0).getDate();
@@ -2168,7 +2191,8 @@ function calcAlertas(u){
   if (u.modulos.indexOf('ctacte') >= 0){
     var CR = ccResumen();
     if (CR) CR.clientes.forEach(function(c){
-      if (c.tramos[3] >= 50000) out.push({nivel:'alta', mod:'ctacte', boca:c.razon, orden:-1 - c.tramos[3] / 1e9, txt:'Debe ' + fmt$(c.tramos[3]) + ' con más de 90 días (factura abierta más vieja: ' + c.diasVieja + ' días).'});
+      if (tipoCliente(c.id) === 'SUCURSAL') return; // cuenta interna con los locales propios: no es deuda de clientes
+      if (c.tramos[3] >= 50000) out.push({nivel:'alta', mod:'ctacte', boca:c.razon, orden:-1 - c.tramos[3] / 1e9, txt:'Debe ' + fmt$(c.tramos[3]) + ' con más de 90 días' + (c.diasVieja != null ? ' (' + (DATA.ctacte.meta.formato === 2 ? 'vencimiento más viejo' : 'factura abierta más vieja') + ': ' + c.diasVieja + ' días).' : '.')});
       else if (c.tramos[2] >= 50000) out.push({nivel:'media', mod:'ctacte', boca:c.razon, orden:-0.5, txt:'Debe ' + fmt$(c.tramos[2]) + ' con 61 a 90 días.'});
     });
   }
@@ -2201,28 +2225,32 @@ function calcAlertas(u){
 }
 function setAlertas(k, v){ ST.alertas = ST.alertas || {filtro:null, limite:12}; ST.alertas[k] = v; if (k === 'filtro') ST.alertas.limite = 12; render(); }
 function vAlertas(){
-  var A = calcAlertas(ST.user), nA = A.filter(function(a){ return a.nivel === 'alta'; }).length;
+  var todas = calcAlertas(ST.user, true), desc = todas.filter(alertaDescartada), A = todas.filter(function(a){ return !alertaDescartada(a); });
+  var nA = A.filter(function(a){ return a.nivel === 'alta'; }).length;
   ST.alertas = ST.alertas || {filtro:null, limite:12};
   var filtro = ST.alertas.filtro || (nA ? 'alta' : 'todas');
-  var h = '<div class="ph"><div><h1>Alertas</h1><p>' + (A.length ? nA + (nA === 1 ? ' importante' : ' importantes') + ' y ' + (A.length - nA) + ' para seguir' : 'Nada pendiente por ahora') + '</p></div></div>';
-  if (!A.length) return h + '<div class="panel empty">No hay alertas. Cuando algo se salga de lo esperado, aparece acá.</div>';
-  h += '<div class="toolbar"><div class="seg">' + [['alta','Importantes (' + nA + ')'],['todas','Todas (' + A.length + ')']].map(function(o){
+  if (filtro === 'desc' && !desc.length) filtro = nA ? 'alta' : 'todas';
+  var h = '<div class="ph"><div><h1>Alertas</h1><p>' + (A.length ? nA + (nA === 1 ? ' importante' : ' importantes') + ' y ' + (A.length - nA) + ' para seguir' : 'Nada pendiente por ahora') + '. Se calculan solas con los datos del tablero; las que descartás se ocultan para todos hasta que la situación cambie.</p></div></div>';
+  if (!todas.length) return h + '<div class="panel empty">No hay alertas. Cuando algo se salga de lo esperado, aparece acá.</div>';
+  h += '<div class="toolbar"><div class="seg">' + [['alta','Importantes (' + nA + ')'],['todas','Todas (' + A.length + ')']].concat(desc.length ? [['desc','Descartadas (' + desc.length + ')']] : []).map(function(o){
     return '<button class="' + (filtro === o[0] ? 'on' : '') + '" onclick="setAlertas(\'filtro\',\'' + o[0] + '\')">' + o[1] + '</button>'; }).join('') + '</div></div>';
-  var L = filtro === 'alta' ? A.filter(function(a){ return a.nivel === 'alta'; }) : A;
-  if (!L.length) return h + '<div class="panel empty">No hay alertas importantes. Mirá "Todas" para ver las de seguimiento.</div>';
-  // agrupadas por boca, en el orden de su alerta mas grave
+  var L = filtro === 'desc' ? desc : filtro === 'alta' ? A.filter(function(a){ return a.nivel === 'alta'; }) : A;
+  if (!L.length) return h + '<div class="panel empty">' + (A.length ? 'No hay alertas importantes. Mirá "Todas" para ver las de seguimiento.' : 'No quedan alertas sin descartar.') + '</div>';
+  ST.alertasVis = L;
   var grupos = [], idx = {};
-  L.forEach(function(a){ if (!(a.boca in idx)){ idx[a.boca] = grupos.length; grupos.push({boca:a.boca, items:[]}); } grupos[idx[a.boca]].items.push(a); });
+  L.forEach(function(a, i){ a._i = i; if (!(a.boca in idx)){ idx[a.boca] = grupos.length; grupos.push({boca:a.boca, items:[]}); } grupos[idx[a.boca]].items.push(a); });
   var lim = ST.alertas.limite, vis = grupos.slice(0, lim);
   h += '<div class="stack">' + vis.map(function(g){
     var altas = g.items.filter(function(a){ return a.nivel === 'alta'; }).length;
-    return '<section class="panel alerta-g"><div class="panel-h"><h3>' + esc(g.boca) + '</h3>' + (altas ? '<span class="chip bad">' + altas + (altas === 1 ? ' importante' : ' importantes') + '</span>' : '<span class="chip warn">Seguimiento</span>') + '</div>' +
+    return '<section class="panel alerta-g"><div class="panel-h"><h3>' + esc(g.boca) + '</h3>' + (filtro === 'desc' ? '<span class="chip neutral">Descartadas</span>' : altas ? '<span class="chip bad">' + altas + (altas === 1 ? ' importante' : ' importantes') + '</span>' : '<span class="chip warn">Seguimiento</span>') + '</div>' +
       g.items.map(function(a){
-        return '<button class="alert" onclick="' + (a.vista ? 'ST.dash.vista=\'' + a.vista + '\';' : '') + 'ir(\'' + a.mod + '\')"><span class="dot" style="background:var(--' + (a.nivel === 'alta' ? 'bad' : 'warn') + ')"></span>' +
-          '<span>' + esc(a.txt) + '</span><span class="chip neutral">' + MOD[a.mod].c + '</span></button>';
+        var d = alertaDescartada(a);
+        return '<div class="alert-fila"><button class="alert" onclick="' + (a.vista ? 'ST.dash.vista=\'' + a.vista + '\';' : '') + 'ir(\'' + a.mod + '\')"><span class="dot" style="background:var(--' + (d ? 'bar' : a.nivel === 'alta' ? 'bad' : 'warn') + ')"></span>' +
+          '<span>' + esc(a.txt) + (d ? '<small class="muted" style="display:block">Descartada por ' + esc(d.u) + ' el ' + fechaCorta(d.t) + '</small>' : '') + '</span><span class="chip neutral">' + MOD[a.mod].c + '</span></button>' +
+          (d ? '<button class="btn btn-ghost btn-sm" onclick="restaurarAlerta(' + a._i + ')">Restaurar</button>' : '<button class="btn btn-ghost btn-sm alert-x" onclick="descartarAlerta(' + a._i + ')" title="Ocultar esta alerta para todos hasta que cambie" aria-label="Descartar alerta">Descartar</button>') + '</div>';
       }).join('') + '</section>';
   }).join('') + '</div>';
-  if (grupos.length > lim) h += '<div style="text-align:center;margin-top:16px"><button class="btn btn-ghost btn-sm" onclick="setAlertas(\'limite\',' + (lim + 12) + ')">Ver ' + Math.min(12, grupos.length - lim) + ' locales más (quedan ' + (grupos.length - lim) + ')</button></div>';
+  if (grupos.length > lim) h += '<div style="text-align:center;margin-top:16px"><button class="btn btn-ghost btn-sm" onclick="setAlertas(\'limite\',' + (lim + 12) + ')">Ver ' + Math.min(12, grupos.length - lim) + ' grupos más (quedan ' + (grupos.length - lim) + ')</button></div>';
   return h;
 }
 
