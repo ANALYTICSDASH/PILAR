@@ -793,7 +793,8 @@ function hechos(u){
     out.push(pend ? 'Te quedan <strong>' + pend + ' por entregar</strong>.' : 'Ya completaste todas las entregas de hoy.');
   } else if (!u.boca && DATA.unidades && DATA.unidades.meses && DATA.unidades.meses[hoyISO().slice(0, 7)]) {
     // facturacion total (Planta y locales propios) como el reporte de Pixo, con la tendencia al cierre
-    var Um = DATA.unidades.meses[hoyISO().slice(0, 7)], tot = Object.keys(Um).reduce(function(a, k){ return a + Um[k][1] + Um[k][2]; }, 0);
+    var Um = DATA.unidades.meses[hoyISO().slice(0, 7)], Uc = DATA.unidades.fuente !== 'PRODUCTOS' && DATA.unidades.comprobantes && DATA.unidades.comprobantes[hoyISO().slice(0, 7)];
+    var tot = Uc && Object.keys(Uc).length ? Object.keys(Uc).reduce(function(a, k){ return a + Uc[k]; }, 0) : Object.keys(Um).reduce(function(a, k){ return a + Um[k][1] + Um[k][2]; }, 0);
     var hs = DATA.unidades.hasta && DATA.unidades.hasta[hoyISO().slice(0, 7)], dM = new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0).getDate(), di = hs ? +hs.slice(8, 10) : 0;
     out.push('Del Pilar lleva facturado <strong>' + fmtM(tot) + '</strong> en ' + mesNombre(hoyISO().slice(0, 7)) + (di && di < dM ? '; a este ritmo cerraría en <strong>' + fmtM(tot * dM / di) + '</strong>' : '') + '.');
     out.push('Hay <strong>' + ents.length + ' entregas</strong> programadas hoy, ' + pend + ' sin completar.');
@@ -2892,25 +2893,33 @@ function verProveedor(id){
 
 /* ---------- Facturacion por unidad de negocio (como el reporte de Pixo) y tendencia al cierre ---------- */
 function panelUnidades(m){
-  var U = DATA.unidades; if (!U || !U.meses || !U.meses[m]) return '';
-  var M = U.meses[m], filas_ = Object.keys(M).map(function(bo){ var x = M[bo], b = bocaPorId(bo); return {id:bo, n:(b && b.nombre) || bo, planta:b && b.tipo === 'Planta', cant:x[0], neto:x[1], iva:x[2], imp:x[1] + x[2]}; })
-    .sort(function(a, b){ return b.imp - a.imp; });
-  var T = filas_.reduce(function(t, f){ t.cant += f.cant; t.neto += f.neto; t.iva += f.iva; t.imp += f.imp; return t; }, {cant:0, neto:0, iva:0, imp:0});
+  var U = DATA.unidades; if (!U || !U.meses) return '';
+  // importe: de los comprobantes (facturas + notas de pedido de mostrador - notas de credito, sin remitos ni mermas), como el reporte
+  // de Pilar; neto e IVA, repartidos con la proporcion de los totales por producto de esa unidad
+  var M = U.meses[m] || {}, C = U.fuente !== 'PRODUCTOS' && U.comprobantes && U.comprobantes[m], porComp = !!(C && Object.keys(C).length);
+  if (!Object.keys(M).length && !porComp) return '';
+  var ids_ = Object.keys(Object.assign({}, M, porComp ? C : {}));
+  var filas_ = ids_.map(function(bo){
+    var x = M[bo] || [0, 0, 0], b = bocaPorId(bo), tp = x[1] + x[2], imp = porComp ? (C[bo] || 0) : tp, r = tp ? x[2] / tp : 0;
+    return {id:bo, n:(b && b.nombre) || bo, planta:b && b.tipo === 'Planta', cant:x[0], neto:tp ? imp * (1 - r) : null, iva:tp ? imp * r : null, imp:imp};
+  }).filter(function(f){ return Math.abs(f.imp) > 0.5; }).sort(function(a, b){ return b.imp - a.imp; });
+  var T = filas_.reduce(function(t, f){ t.cant += f.cant; t.neto += f.neto || 0; t.iva += f.iva || 0; t.imp += f.imp; return t; }, {cant:0, neto:0, iva:0, imp:0});
   var ym = m.split('-'), dMes = new Date(+ym[0], +ym[1], 0).getDate(), hasta = U.hasta && U.hasta[m], dia = hasta ? +hasta.slice(8, 10) : dMes;
   var parcial = m === hoyISO().slice(0, 7) && dia < dMes, fx = parcial ? dMes / Math.max(dia, 1) : 1;
-  var prev = U.meses[ymMas(m, -1)], prevT = prev ? Object.keys(prev).reduce(function(a, bo){ return a + prev[bo][1] + prev[bo][2]; }, 0) : 0;
+  var pm = ymMas(m, -1), pc = porComp && U.comprobantes[pm], prev = U.meses[pm];
+  var prevT = pc && Object.keys(pc).length ? Object.keys(pc).reduce(function(a, bo){ return a + pc[bo]; }, 0) : prev ? Object.keys(prev).reduce(function(a, bo){ return a + prev[bo][1] + prev[bo][2]; }, 0) : 0;
   var CPm = DATA.clientesPlanta && DATA.clientesPlanta.meses && DATA.clientesPlanta.meses[m], aSuc = CPm && CPm.porTipo ? plantaSel(CPm.porTipo, 'SUCURSAL').imp : 0;
   var h = '<div class="kpis">' + kpi('Facturación ' + mesNombre(m), fmtM(T.imp), 'Con IVA · neto ' + fmtM(T.neto), 'lead') +
     (parcial ? kpi('Tendencia al cierre', fmtM(T.imp * fx), 'A este ritmo (' + dia + ' de ' + dMes + ' días)' + (prevT ? ' · ' + pct((T.imp * fx / prevT - 1) * 100, true) + ' vs ' + mesNombre(ymMas(m, -1)) : '')) :
       kpi('Vs. ' + mesNombre(ymMas(m, -1)), prevT ? pct((T.imp / prevT - 1) * 100, true) : '-', prevT ? fmtM(prevT) + ' el mes anterior' : 'Sin dato del mes anterior')) +
     kpi('IVA', fmtM(T.iva), pct(T.iva / (T.imp || 1) * 100) + ' del importe') +
     (aSuc ? kpi('Sin doble conteo', fmtM(T.imp - aSuc), 'Descontando ' + fmtM(aSuc) + ' que la Planta factura a sus locales') : kpi('Unidades', nf.format(filas_.length), 'Planta y locales propios')) + '</div>';
-  h += '<section class="panel" style="margin-top:16px"><div class="panel-h"><h2>Facturación por unidad de negocio</h2><p>' + mesNombre(m).charAt(0).toUpperCase() + mesNombre(m).slice(1) + (parcial ? ', hasta el día ' + dia : '') + '. Importe = neto + IVA. Sin mermas ni rubros excluidos</p></div><div class="tbl-wrap"><table><thead><tr><th>Unidad de negocio</th><th class="num">Cantidad</th><th class="num">Unitario</th><th class="num">Neto</th><th class="num">IVA</th><th class="num">Importe</th><th>Peso</th>' + (parcial ? '<th class="num">Tendencia al cierre</th>' : '') + '</tr></thead><tbody>' +
-    filas_.map(function(f){ return '<tr><td><strong>' + esc(f.n) + '</strong>' + (f.planta ? ' <span class="chip info">Planta</span>' : '') + '</td><td class="num">' + nf.format(Math.round(f.cant)) + '</td><td class="num">' + (f.cant ? pesos(f.imp / f.cant) : '-') + '</td><td class="num">' + fmt$(f.neto) + '</td><td class="num">' + fmt$(f.iva) + '</td><td class="num"><strong>' + fmt$(f.imp) + '</strong></td>' +
+  h += '<section class="panel" style="margin-top:16px"><div class="panel-h"><h2>Facturación por unidad de negocio</h2><p>' + mesNombre(m).charAt(0).toUpperCase() + mesNombre(m).slice(1) + (parcial ? ', hasta el día ' + dia : '') + '. ' + (porComp ? 'Importe con IVA de los comprobantes: facturas y notas de pedido de los locales, menos notas de crédito; sin remitos ni mermas. Neto e IVA, según la proporción de cada unidad' : 'Importe = neto + IVA. Sin mermas ni rubros excluidos') + '</p></div><div class="tbl-wrap"><table><thead><tr><th>Unidad de negocio</th><th class="num">Cantidad</th><th class="num">Unitario</th><th class="num">Neto</th><th class="num">IVA</th><th class="num">Importe</th><th>Peso</th>' + (parcial ? '<th class="num">Tendencia al cierre</th>' : '') + '</tr></thead><tbody>' +
+    filas_.map(function(f){ return '<tr><td><strong>' + esc(f.n) + '</strong>' + (f.planta ? ' <span class="chip info">Planta</span>' : '') + '</td><td class="num">' + (f.cant ? nf.format(Math.round(f.cant)) : '-') + '</td><td class="num">' + (f.cant ? pesos(f.imp / f.cant) : '-') + '</td><td class="num">' + (f.neto == null ? '-' : fmt$(f.neto)) + '</td><td class="num">' + (f.iva == null ? '-' : fmt$(f.iva)) + '</td><td class="num"><strong>' + fmt$(f.imp) + '</strong></td>' +
       '<td style="min-width:110px"><div class="prov-bar"><span style="width:' + Math.max(2, f.imp / (filas_[0].imp || 1) * 100).toFixed(1) + '%;background:var(--' + (f.planta ? 'pilar' : 'bar') + ')"></span></div><small>' + pct(f.imp / (T.imp || 1) * 100) + '</small></td>' + (parcial ? '<td class="num muted">' + fmtM(f.imp * fx) + '</td>' : '') + '</tr>'; }).join('') +
     '<tr class="tot"><td><strong>Total</strong></td><td class="num"><strong>' + nf.format(Math.round(T.cant)) + '</strong></td><td class="num">' + (T.cant ? pesos(T.imp / T.cant) : '-') + '</td><td class="num"><strong>' + fmt$(T.neto) + '</strong></td><td class="num"><strong>' + fmt$(T.iva) + '</strong></td><td class="num"><strong>' + fmt$(T.imp) + '</strong></td><td></td>' + (parcial ? '<td class="num"><strong>' + fmtM(T.imp * fx) + '</strong></td>' : '') + '</tr></tbody></table></div>';
   var ex = U.excluido && U.excluido[m];
-  if (ex && (ex.EXCLUIDO || ex.ANOMALIA)) h += '<p class="muted" style="margin-top:10px;font-size:13px">No suma: ' + [ex.EXCLUIDO ? fmtM(ex.EXCLUIDO) + ' de rubros excluidos (mermas, impuestos y similares)' : '', ex.ANOMALIA ? fmtM(ex.ANOMALIA) + ' de líneas anormales' : ''].filter(String).join(' y ') + '.</p>';
+  if (!porComp && ex && (ex.EXCLUIDO || ex.ANOMALIA)) h += '<p class="muted" style="margin-top:10px;font-size:13px">No suma: ' + [ex.EXCLUIDO ? fmtM(ex.EXCLUIDO) + ' de rubros excluidos (mermas, impuestos y similares)' : '', ex.ANOMALIA ? fmtM(ex.ANOMALIA) + ' de líneas anormales' : ''].filter(String).join(' y ') + '.</p>';
   if (aSuc) h += '<p class="muted" style="margin-top:6px;font-size:13px">La fila de la Planta incluye lo que les factura a sus locales propios (' + fmtM(aSuc) + '); esa mercadería vuelve a aparecer en la venta de cada local. "Sin doble conteo" la descuenta una sola vez.</p>';
   return h + '</section>';
 }
