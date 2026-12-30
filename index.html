@@ -252,6 +252,14 @@ tr.click:hover td:first-child{background:var(--surface-2)}
 .ag0{background:var(--ok)}.ag1{background:var(--pilar)}.ag2{background:#E07A3F}.ag3{background:var(--bad)}
 .cc-nom{max-width:320px;white-space:normal}
 .cc-nom strong{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.carga-barra{position:fixed;top:0;left:50%;transform:translateX(-50%);z-index:60;margin-top:10px;display:flex;align-items:center;gap:10px;padding:8px 14px;border-radius:99px;background:var(--ink);color:var(--ink-text);font-size:13px;font-weight:600;box-shadow:0 6px 20px rgba(0,0,0,.18)}
+.carga-barra span,.carga-spin{width:14px;height:14px;border-radius:50%;border:2px solid currentColor;border-right-color:transparent;animation:gira .8s linear infinite;display:inline-block}
+.carga-barra.error{background:var(--bad);color:#fff}
+.carga-panel{display:flex;align-items:center;justify-content:center;gap:10px}
+@keyframes gira{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.carga-barra span,.carga-spin{animation:none}}
+.sec-t{font-size:18px;margin:28px 0 12px}
+tr.tot td{border-top:2px solid var(--line);background:var(--surface-2)}
 .prov-bar{height:8px;border-radius:99px;background:var(--surface-2);overflow:hidden;margin-bottom:3px}.prov-bar span{display:block;height:100%;border-radius:99px}
 .ag-ley.cc-cruce{grid-template-columns:repeat(4,minmax(0,1fr))}
 @media (max-width:640px){.ag-ley.cc-cruce{grid-template-columns:repeat(2,minmax(0,1fr))}}
@@ -497,7 +505,7 @@ var DATA = {
   clientesPlanta: LS.get('clientesPlanta', null), ctacte: LS.get('ctacte', null), tiposCli: LS.get('tiposCli', null), mp: LS.get('mp', null),
   pedidos: normPedidos(LS.get('pedidos', null)), catalogo: LS.get('catalogo', null), asignables: LS.get('asignables', null), descartadas: LS.get('descartadas', {}), rolPed: LS.get('rolPed', null),
   pedidosCfg: LS.get('pedidosCfg', null), lista: LS.get('lista', ''), listasPrecio: LS.get('listasPrecio', null), puedeListas: LS.get('puedeListas', false),
-  ultimaSync: LS.get('ultimaSync', null), compras: LS.get('compras', null), miCuenta: LS.get('miCuenta', null), saldos: LS.get('saldos', null), anomalias: LS.get('anomalias', []), alcanceVentas: LS.get('alcanceVentas', 'PLANTA')
+  ultimaSync: LS.get('ultimaSync', null), compras: LS.get('compras', null), unidades: LS.get('unidades', null), miCuenta: LS.get('miCuenta', null), saldos: LS.get('saldos', null), anomalias: LS.get('anomalias', []), alcanceVentas: LS.get('alcanceVentas', 'PLANTA')
 };
 /* ---------- Tickets (de los comprobantes de Pixo): ticket promedio ---------- */
 var TKX = null, TKX_SRC = null;
@@ -611,10 +619,11 @@ window.addEventListener('online', sincronizar);
 function render(){
   var a = document.getElementById('app'), s = ST.screen;
   if (s === 'login'){ a.innerHTML = vLogin(); var i = document.getElementById('lu'); if (i) i.focus(); if (!ST.cfgPedida){ ST.cfgPedida = true; cargarConfig(); } return; }
-  if (s === 'bienvenida'){ a.innerHTML = vBienvenida(); return; }
+  if (s === 'bienvenida'){ a.innerHTML = avisoCarga() + vBienvenida(); return; }
   if (s !== 'hub' && ST.user.modulos.indexOf(s) < 0) s = ST.screen = 'hub';
   var vistas = {hub:vHub, dash:vDash, plan:vPlan, entregas:vEntregas, relev:vRelev, pedidos:vPedidos, ctacte:vCtacte, mp:vMP, alertas:vAlertas};
-  a.innerHTML = vShell(vistas[s](), s);
+  var cuerpo = ST.cargando && s !== 'relev' ? '<div class="panel empty carga-panel"><span class="carga-spin"></span>Cargando los datos…</div>' : vistas[s]();
+  a.innerHTML = avisoCarga() + vShell(cuerpo, s);
 }
 function ir(s){
   if (ST.screen === 'plan' && s !== 'plan' && ST.plan && ST.plan.sucio && !confirm('Tenés cambios sin guardar en el plan. ¿Salís igual?')) return;
@@ -634,7 +643,7 @@ function limpiarDatosLocales(conservarPendientes){
       localStorage.removeItem(k);
     });
   } catch (e) {}
-  DATA.ventas = []; DATA.metas = {}; DATA.diarias = []; DATA.anomalias = []; DATA.compras = null; DATA.miCuenta = null; DATA.saldos = null; DATA.tickets = []; DATA.clientesPlanta = null; DATA.ctacte = null; DATA.tiposCli = null; DATA.mp = null; DATA.pedidos = null; DATA.catalogo = null; DATA.asignables = null; DATA.rolPed = null; DATA.descartadas = {}; DATA.lista = ''; DATA.listasPrecio = null; DATA.puedeListas = false; PED.draft = null; PROD.key = null; PROD.data = null; DATA.entregas = null; DATA.relev = null; DATA.ultimaSync = null;
+  DATA.ventas = []; DATA.metas = {}; DATA.diarias = []; DATA.anomalias = []; DATA.compras = null; DATA.unidades = null; DATA.miCuenta = null; DATA.saldos = null; DATA.tickets = []; DATA.clientesPlanta = null; DATA.ctacte = null; DATA.tiposCli = null; DATA.mp = null; DATA.pedidos = null; DATA.catalogo = null; DATA.asignables = null; DATA.rolPed = null; DATA.descartadas = {}; DATA.lista = ''; DATA.listasPrecio = null; DATA.puedeListas = false; PED.draft = null; PROD.key = null; PROD.data = null; DATA.entregas = null; DATA.relev = null; DATA.ultimaSync = null;
   FOTOS = {};
 }
 
@@ -675,6 +684,7 @@ function aplicarDatos(d){
   if (d.tickets){ DATA.tickets = d.tickets; LS.set('tickets', d.tickets); }
   if ('ctacte' in d){ DATA.ctacte = d.ctacte; LS.set('ctacte', d.ctacte); }
   if ('mp' in d){ DATA.mp = d.mp; LS.set('mp', d.mp); }
+  if ('unidades' in d){ DATA.unidades = d.unidades; LS.set('unidades', d.unidades); }
   if ('compras' in d){ DATA.compras = d.compras; LS.set('compras', d.compras); }
   if (d.tiposCli){ DATA.tiposCli = d.tiposCli; LS.set('tiposCli', d.tiposCli); }
   if (d.alcanceVentas) { DATA.alcanceVentas = d.alcanceVentas; LS.set('alcanceVentas', d.alcanceVentas); }
@@ -746,16 +756,34 @@ function entrar(pedido){
   pedido
     .then(function(r){
       if (!r.ok) throw new Error(r.error);
-      ST.user = r.user; LS.set('sesion', r.user);
-      return api('datos', {}, 60000).then(function(d){ if (!aplicarDatos(d)) throw new Error((d && d.error) || 'No se pudieron traer los datos.'); });
+      // entra enseguida y trae los datos por detras: la pantalla se completa sola cuando llegan
+      ST.user = r.user; LS.set('sesion', r.user); ST.screen = 'bienvenida'; render();
+      cargaInicial();
     })
-    .then(function(){ ST.screen = 'bienvenida'; render(); sincronizar(); })
     .catch(function(x){ err.textContent = x.message; btn.disabled = false; btn.textContent = 'Ingresar'; });
+}
+function cargaInicial(){
+  ST.cargando = true; ST.errorCarga = ''; if (ST.screen !== 'login') render();
+  api('datos', {}, 90000).then(function(d){
+    if (!aplicarDatos(d)) throw new Error((d && d.error) || 'No se pudieron traer los datos.');
+    ST.cargando = false; if (ST.screen !== 'login') render(); sincronizar();
+  }).catch(function(x){
+    ST.cargando = false; ST.errorCarga = x.message || 'No se pudieron traer los datos.';
+    if (/venci|sesi/i.test(ST.errorCarga)){ logout(true); toast('Tu sesión venció. Ingresá de nuevo.'); return; }
+    if (ST.screen !== 'login') render();
+  });
+}
+/* Mientras llegan los datos del primer ingreso: aviso arriba y las pantallas que los necesitan muestran que estan cargando */
+function avisoCarga(){
+  if (ST.cargando) return '<div class="carga-barra" role="status"><span></span>Trayendo los datos del tablero…</div>';
+  if (ST.errorCarga) return '<div class="carga-barra error" role="alert">' + esc(ST.errorCarga) + ' <button class="btn btn-sm" onclick="cargaInicial()">Reintentar</button></div>';
+  return '';
 }
 
 /* ---------- Pantalla 2: bienvenida ---------- */
 function saludoHora(){ var h = new Date().getHours(); return h < 12 ? 'Buen día' : h < 20 ? 'Buenas tardes' : 'Buenas noches'; }
 function hechos(u){
+  if (ST.cargando) return ['Estamos trayendo tus datos. Podés entrar a las secciones mientras tanto; se completan solas.'];
   if (esCliente(u)) return hechosCliente(u);
   var out = [], meses = mesesDisp(), m = meses[meses.length-1], prev = meses[meses.length-2];
   var bs = idsLocales(u);
@@ -763,6 +791,12 @@ function hechos(u){
   if (u.ruta){
     out.push('Tenés <strong>' + ents.length + ' paradas</strong> hoy en la ruta ' + u.ruta + '.');
     out.push(pend ? 'Te quedan <strong>' + pend + ' por entregar</strong>.' : 'Ya completaste todas las entregas de hoy.');
+  } else if (!u.boca && DATA.unidades && DATA.unidades.meses && DATA.unidades.meses[hoyISO().slice(0, 7)]) {
+    // facturacion total (Planta y locales propios) como el reporte de Pixo, con la tendencia al cierre
+    var Um = DATA.unidades.meses[hoyISO().slice(0, 7)], tot = Object.keys(Um).reduce(function(a, k){ return a + Um[k][1] + Um[k][2]; }, 0);
+    var hs = DATA.unidades.hasta && DATA.unidades.hasta[hoyISO().slice(0, 7)], dM = new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0).getDate(), di = hs ? +hs.slice(8, 10) : 0;
+    out.push('Del Pilar lleva facturado <strong>' + fmtM(tot) + '</strong> en ' + mesNombre(hoyISO().slice(0, 7)) + (di && di < dM ? '; a este ritmo cerraría en <strong>' + fmtM(tot * dM / di) + '</strong>' : '') + '.');
+    out.push('Hay <strong>' + ents.length + ' entregas</strong> programadas hoy, ' + pend + ' sin completar.');
   } else if (DATA.alcanceVentas === 'PLANTA' && !u.boca && DATA.clientesPlanta && DATA.clientesPlanta.meses && Object.keys(DATA.clientesPlanta.meses).length) {
     // la venta que se mira es la facturacion de la Planta (comprobantes de Pixo), igual que en Ventas
     var CP = DATA.clientesPlanta, cms = Object.keys(CP.meses).sort(), cm = cms[cms.length - 1], cpm = cms[cms.length - 2], M = CP.meses[cm];
@@ -1118,14 +1152,16 @@ function plantaSel(pt, sel){
    La venta al publico de cada local (sell out) queda para la segunda etapa (CONFIG > VENTAS_ALCANCE). */
 function vVentasPlanta(){
   var u = ST.user, D = ST.dash, CP = DATA.clientesPlanta;
-  var h = '<div class="ph"><div><h1>Ventas de la Planta</h1><p>Lo que factura la Planta a franquicias, locales propios y clientes, según los comprobantes de Pixo: suman facturas, restan notas de crédito; remitos y pedidos no cuentan.' +
+  var h = '<div class="ph"><div><h1>Ventas</h1><p>Facturación de la Planta y de los locales propios, como el reporte de Pixo por unidad de negocio; abajo, a quién le factura la Planta.' +
     (DATA.ultimaSync ? ' Actualizado el ' + fechaCorta(DATA.ultimaSync) + '.' : '') + '</p></div></div>';
   if (!bocasDe(u).some(function(b){ return b.tipo === 'Planta'; })) return h + '<div class="panel empty">La venta al público de cada local se suma en la segunda etapa del tablero.</div>';
-  if (!CP || !CP.meses || !Object.keys(CP.meses).length) return h + '<div class="panel empty">Todavía no hay comprobantes de la Planta sincronizados.</div>';
-  var ms = Object.keys(CP.meses).sort();
+  var UM = (DATA.unidades && DATA.unidades.meses) || {};
+  if ((!CP || !CP.meses || !Object.keys(CP.meses).length) && !Object.keys(UM).length) return h + '<div class="panel empty">Todavía no hay ventas sincronizadas.</div>';
+  var ms = Object.keys(Object.assign({}, UM, (CP && CP.meses) || {})).sort();
   if (!D.mes || ms.indexOf(D.mes) < 0) D.mes = ms[ms.length - 1];
   h += '<div class="toolbar"><label>Mes <select class="sel" onchange="setDash(\'mes\',this.value)">' + ms.slice().reverse().map(function(m){ return '<option value="' + m + '"' + (m === D.mes ? ' selected' : '') + '>' + mesNombre(m).charAt(0).toUpperCase() + mesNombre(m).slice(1) + ' ' + m.slice(0, 4) + '</option>'; }).join('') + '</select></label></div>';
-  h += panelPlantaTipos(D.mes) + panelPlantaDias(D.mes) + panelClientesPlanta(D.mes);
+  h += panelUnidades(D.mes);
+  if (CP && CP.meses && CP.meses[D.mes]) h += '<h2 class="sec-t">Facturación de la Planta por tipo de cliente</h2>' + panelPlantaTipos(D.mes) + panelPlantaDias(D.mes) + panelClientesPlanta(D.mes);
   var pl = bocasDe(u).filter(function(b){ return b.tipo === 'Planta'; }).map(function(b){ return b.id; });
   if (venta(new Set(pl), D.mes).imp) h += '<div class="nota" style="margin-top:16px">El mix por producto sale del total por producto de Pixo, que no distingue el tipo de comprobante: puede incluir remitos y no va a coincidir exacto con la facturación de arriba. Tomalo como referencia de qué se vende.</div>' + panelProductos(pl, D.mes, D.mes === CP.mesActual);
   return h;
@@ -2851,6 +2887,32 @@ function verProveedor(id){
     (prods.length ? '<h3 style="margin:16px 0 8px">Qué se le compra</h3><div class="tbl-wrap"><table><thead><tr><th>Producto</th><th class="num">Último precio</th><th>Última compra</th></tr></thead><tbody>' +
       prods.map(function(p){ var u = p.ult.filter(function(z){ return z[3] === x.r; })[0]; return '<tr class="click" onclick="verPrecio(\'' + jsq(p.c) + '\')"><td>' + esc(p.p) + '</td><td class="num">' + pesos(u[1]) + '</td><td>' + fechaDe(u[0]).toLocaleDateString('es-AR') + '</td></tr>'; }).join('') + '</tbody></table></div>' : '') +
     '<div class="modal-acts"><button class="btn" onclick="cerrarModal()">Cerrar</button></div>');
+}
+
+
+/* ---------- Facturacion por unidad de negocio (como el reporte de Pixo) y tendencia al cierre ---------- */
+function panelUnidades(m){
+  var U = DATA.unidades; if (!U || !U.meses || !U.meses[m]) return '';
+  var M = U.meses[m], filas_ = Object.keys(M).map(function(bo){ var x = M[bo], b = bocaPorId(bo); return {id:bo, n:(b && b.nombre) || bo, planta:b && b.tipo === 'Planta', cant:x[0], neto:x[1], iva:x[2], imp:x[1] + x[2]}; })
+    .sort(function(a, b){ return b.imp - a.imp; });
+  var T = filas_.reduce(function(t, f){ t.cant += f.cant; t.neto += f.neto; t.iva += f.iva; t.imp += f.imp; return t; }, {cant:0, neto:0, iva:0, imp:0});
+  var ym = m.split('-'), dMes = new Date(+ym[0], +ym[1], 0).getDate(), hasta = U.hasta && U.hasta[m], dia = hasta ? +hasta.slice(8, 10) : dMes;
+  var parcial = m === hoyISO().slice(0, 7) && dia < dMes, fx = parcial ? dMes / Math.max(dia, 1) : 1;
+  var prev = U.meses[ymMas(m, -1)], prevT = prev ? Object.keys(prev).reduce(function(a, bo){ return a + prev[bo][1] + prev[bo][2]; }, 0) : 0;
+  var CPm = DATA.clientesPlanta && DATA.clientesPlanta.meses && DATA.clientesPlanta.meses[m], aSuc = CPm && CPm.porTipo ? plantaSel(CPm.porTipo, 'SUCURSAL').imp : 0;
+  var h = '<div class="kpis">' + kpi('Facturación ' + mesNombre(m), fmtM(T.imp), 'Con IVA · neto ' + fmtM(T.neto), 'lead') +
+    (parcial ? kpi('Tendencia al cierre', fmtM(T.imp * fx), 'A este ritmo (' + dia + ' de ' + dMes + ' días)' + (prevT ? ' · ' + pct((T.imp * fx / prevT - 1) * 100, true) + ' vs ' + mesNombre(ymMas(m, -1)) : '')) :
+      kpi('Vs. ' + mesNombre(ymMas(m, -1)), prevT ? pct((T.imp / prevT - 1) * 100, true) : '-', prevT ? fmtM(prevT) + ' el mes anterior' : 'Sin dato del mes anterior')) +
+    kpi('IVA', fmtM(T.iva), pct(T.iva / (T.imp || 1) * 100) + ' del importe') +
+    (aSuc ? kpi('Sin doble conteo', fmtM(T.imp - aSuc), 'Descontando ' + fmtM(aSuc) + ' que la Planta factura a sus locales') : kpi('Unidades', nf.format(filas_.length), 'Planta y locales propios')) + '</div>';
+  h += '<section class="panel" style="margin-top:16px"><div class="panel-h"><h2>Facturación por unidad de negocio</h2><p>' + mesNombre(m).charAt(0).toUpperCase() + mesNombre(m).slice(1) + (parcial ? ', hasta el día ' + dia : '') + '. Importe = neto + IVA. Sin mermas ni rubros excluidos</p></div><div class="tbl-wrap"><table><thead><tr><th>Unidad de negocio</th><th class="num">Cantidad</th><th class="num">Unitario</th><th class="num">Neto</th><th class="num">IVA</th><th class="num">Importe</th><th>Peso</th>' + (parcial ? '<th class="num">Tendencia al cierre</th>' : '') + '</tr></thead><tbody>' +
+    filas_.map(function(f){ return '<tr><td><strong>' + esc(f.n) + '</strong>' + (f.planta ? ' <span class="chip info">Planta</span>' : '') + '</td><td class="num">' + nf.format(Math.round(f.cant)) + '</td><td class="num">' + (f.cant ? pesos(f.imp / f.cant) : '-') + '</td><td class="num">' + fmt$(f.neto) + '</td><td class="num">' + fmt$(f.iva) + '</td><td class="num"><strong>' + fmt$(f.imp) + '</strong></td>' +
+      '<td style="min-width:110px"><div class="prov-bar"><span style="width:' + Math.max(2, f.imp / (filas_[0].imp || 1) * 100).toFixed(1) + '%;background:var(--' + (f.planta ? 'pilar' : 'bar') + ')"></span></div><small>' + pct(f.imp / (T.imp || 1) * 100) + '</small></td>' + (parcial ? '<td class="num muted">' + fmtM(f.imp * fx) + '</td>' : '') + '</tr>'; }).join('') +
+    '<tr class="tot"><td><strong>Total</strong></td><td class="num"><strong>' + nf.format(Math.round(T.cant)) + '</strong></td><td class="num">' + (T.cant ? pesos(T.imp / T.cant) : '-') + '</td><td class="num"><strong>' + fmt$(T.neto) + '</strong></td><td class="num"><strong>' + fmt$(T.iva) + '</strong></td><td class="num"><strong>' + fmt$(T.imp) + '</strong></td><td></td>' + (parcial ? '<td class="num"><strong>' + fmtM(T.imp * fx) + '</strong></td>' : '') + '</tr></tbody></table></div>';
+  var ex = U.excluido && U.excluido[m];
+  if (ex && (ex.EXCLUIDO || ex.ANOMALIA)) h += '<p class="muted" style="margin-top:10px;font-size:13px">No suma: ' + [ex.EXCLUIDO ? fmtM(ex.EXCLUIDO) + ' de rubros excluidos (mermas, impuestos y similares)' : '', ex.ANOMALIA ? fmtM(ex.ANOMALIA) + ' de líneas anormales' : ''].filter(String).join(' y ') + '.</p>';
+  if (aSuc) h += '<p class="muted" style="margin-top:6px;font-size:13px">La fila de la Planta incluye lo que les factura a sus locales propios (' + fmtM(aSuc) + '); esa mercadería vuelve a aparecer en la venta de cada local. "Sin doble conteo" la descuenta una sola vez.</p>';
+  return h + '</section>';
 }
 
 /* ---------- Inicio ---------- */
